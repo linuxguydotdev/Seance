@@ -110,6 +110,11 @@ in your editor and Cmd-C copies the text. The shell keeps running underneath.
 
 macOS uses Cmd-H to hide an app. In Seance, that's only in the Seance menu.
 
+Source opens in Emacs through `emacsclient`, in a new window if Emacs has none. For another
+editor, set `*editor*`. If it fails, macOS's text editor is used instead. The app opens
+the files it was built from if they're on this Mac. If not, it opens its own copy, which
+is read-only: put your changes in `init.lisp`.
+
 ## Change it while it runs
 
 **From the terminal itself.** Press Cmd-E and type one of these:

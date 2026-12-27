@@ -20,21 +20,58 @@
 (defvar *editor* '("/opt/homebrew/bin/emacsclient" "-n")
   "Program and arguments that open a file. It gets +LINE and the file name.")
 
+(defvar *fallback-editor* '("/usr/bin/open" "-t")
+  "Opens a file when *EDITOR* fails, such as when no Emacs server is running.")
+
+(defun run-editor (command &rest arguments)
+  "Run COMMAND, a program and its arguments, with more ARGUMENTS. Returns whether it
+worked, and what it printed."
+  (handler-case
+      (let* ((output (make-string-output-stream))
+             (process (sb-ext:run-program (first command) (append (rest command) arguments)
+                                          :output output :error output)))
+        (values (eql 0 (sb-ext:process-exit-code process))
+                (format nil "~{~A~^ ~}"
+                        (split-words (substitute #\Space #\Newline
+                                                 (get-output-stream-string output))))))
+    (error (condition) (values nil (princ-to-string condition)))))
+
+(defun emacs-window-p ()
+  "Go to a window of the Emacs that *EDITOR* talks to. NIL if it has none: started as a
+daemon, Emacs opens files without showing them anywhere, and says that went well."
+  (multiple-value-bind (worked answer)
+      (run-editor (remove "-n" *editor* :test #'equal) "-e" ; -n wouldn't wait for the answer
+                  "(let ((frame (seq-find (lambda (f) (and (display-graphic-p f)
+                                                           (frame-visible-p f)))
+                                          (frame-list))))
+                     (when frame (select-frame-set-input-focus frame) t))")
+    (and worked (string= answer "t"))))
+
+(defun open-in-editor (file line)
+  "Open FILE at LINE, wait until that's done, and return what to say about it."
+  (let ((program (first *editor*)))
+    (multiple-value-bind (worked problem)
+        (apply 'run-editor *editor*
+               (append (when (and (string= (file-namestring program) "emacsclient")
+                                  (not (emacs-window-p)))
+                         '("-c"))       ; in a new window
+                       (list (format nil "+~D" line) file)))
+      (cond (worked (format nil "Opened ~A" file))
+            ((run-editor *fallback-editor* file)
+             (format nil "Opened ~A without ~A: ~A" file (file-namestring program) problem))
+            (t (format nil "Couldn't open ~A: ~A" file problem))))))
+
 (defun edit-file (file &optional (line 1))
+  "Open FILE at LINE in your editor, and say in the bottom bar how that went."
   (let ((file (namestring file)))
-    (handler-case
-        (sb-ext:run-program (first *editor*)
-                            (append (rest *editor*) (list (format nil "+~D" line) file))
-                            :wait nil
-                            ;; No Emacs server running: let macOS pick an editor.
-                            :status-hook
-                            (lambda (process)
-                              (when (and (eq (sb-ext:process-status process) :exited)
-                                         (plusp (sb-ext:process-exit-code process)))
-                                (sb-ext:run-program "/usr/bin/open" (list "-t" file)
-                                                    :wait nil))))
-      (error () (sb-ext:run-program "/usr/bin/open" (list "-t" file) :wait nil)))
-    (message "Opening ~A" file)))
+    (message "Opening ~A" file)
+    ;; Emacs can take a while, and the terminal shouldn't wait for it.
+    (sb-thread:make-thread
+     (lambda ()
+       (reporting-errors ("Editor")
+         (let ((result (open-in-editor file line)))
+           (with-lock (message "~A" result)))))
+     :name "editor")))
 
 (defun line-of-form (file index)
   "The line where top-level form number INDEX of FILE starts."
@@ -47,8 +84,9 @@
         (1+ (loop repeat end count (eql (read-char in nil) #\Newline)))))))
 
 (defun definition-place (name &optional (kind :function))
-  "The file where NAME is defined as a KIND, one of its HELP-KINDS, and the number of
-the form in it. NIL if it isn't from a file that's here."
+  "The file where NAME is defined as a KIND, one of its HELP-KINDS, the number of the
+form in it, and the file it was compiled from, which may not be here. NIL if it isn't
+from a file that's here."
   (loop for type in (case kind
                       ((:variable :constant) '(:variable :constant))
                       (:type '(:class :structure :condition))
@@ -60,15 +98,27 @@ the form in it. NIL if it isn't from a file that's here."
                     (ours (and file (ignore-errors (probe-file (local-source file))))))
                (when ours
                  (return-from definition-place
-                   (values ours (first (sb-introspect:definition-source-form-path
-                                        source)))))))))
+                   (values ours
+                           (first (sb-introspect:definition-source-form-path source))
+                           file)))))))
+
+(defun matching-line (line file other)
+  "The line of OTHER that says the same as line number LINE of FILE, or 1."
+  (let ((text (nth (1- line) (uiop:read-file-lines file))))
+    (1+ (or (position text (uiop:read-file-lines other) :test #'equal) 0))))
 
 (defun edit-definition (name &optional (kind :function))
-  "Open the source of NAME in your editor."
-  (multiple-value-bind (file form) (definition-place name kind)
+  "Open the source of NAME in your editor. In Seance.app, that's the file the app was
+built from if this Mac has it, and otherwise the app's own copy, which is read-only."
+  (multiple-value-bind (file form original) (definition-place name kind)
     (if file
         ;; Another library's file may not make sense to read from here.
-        (edit-file file (or (and form (ignore-errors (line-of-form file form))) 1))
+        (let ((line (or (and form (ignore-errors (line-of-form file form))) 1))
+              (original (ignore-errors (probe-file original))))
+          (if (and original (not (equal original file)))
+              ;; It may have changed since the app was built.
+              (edit-file original (or (ignore-errors (matching-line line file original)) 1))
+              (edit-file file line)))
         (message "~(~A~) wasn't defined in a file that's here" name))))
 
 (defcommand find-function ()

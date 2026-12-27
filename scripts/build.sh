@@ -74,6 +74,8 @@ cp -L "$(brew --prefix raylib)/lib/libraylib.dylib" vendor/cl-libghostty/libghos
 cp src/*.lisp "$C/Resources/src/"
 cp init.lisp "$C/Resources/"
 chmod -R u+w "$APP"
+# Editing these would break the signature, and the next build replaces them.
+chmod a-w "$C/Resources/src/"*.lisp
 chmod 755 "$C/MacOS/$NAME"
 
 # Bring along whatever those load from Homebrew, and point them at the copies.
