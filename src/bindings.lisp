@@ -4,13 +4,11 @@
 (in-package :seance)
 
 (loop for (keys command)
-        in '(("s-x" execute-command) ("s-e" eval-expression)
-             ("s-/" describe-key-briefly) ("s-." find-function)
+        in '(("M-x" execute-command) ("M-:" eval-expression)
              ("s-c" copy) ("s-v" paste) ("s-k" clear-screen)
              ("s-=" bigger-text) ("s-+" bigger-text) ("s--" smaller-text)
              ("s-<up>" scroll-up) ("s-<down>" scroll-down) ("s-<end>" scroll-to-bottom)
-             ("S-<prior>" scroll-up) ("S-<next>" scroll-down)
-             ("s-T" next-theme) ("s-," edit-init) ("s-r" reload-init)
+             ("s-," edit-init) ("s-r" reload-init)
              ;; buffers
              ("s-n" new-buffer) ("s-b" switch-buffer) ("s-w" kill-buffer)
              ("s-<left>" previous-buffer) ("s-<right>" next-buffer)
