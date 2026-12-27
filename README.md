@@ -1,0 +1,156 @@
+# Seance
+
+A terminal emulator you extend from the inside, the way you extend Emacs. It's
+written in Common Lisp, and `init.lisp` is written in the same language, in the
+same package, with the same functions. libghostty-vt works out what the screen
+looks like. Everything else (the shell connection, drawing, keys, commands) is
+Lisp you can replace while the terminal runs.
+
+It's a prototype: one window, one shell. It needs an Apple Silicon Mac with SBCL,
+Quicklisp, Zig and raylib (`brew install sbcl zig raylib`).
+
+## Run it
+
+From source, in another terminal (not inside Emacs, because macOS only allows
+windows on a program's main thread):
+
+```
+./seance
+```
+
+Or build the app, below. Close either with Cmd-Q or by typing `exit`.
+
+Your configuration is `~/.config/seance/init.lisp`, for both. Seance makes it from
+the `init.lisp` in this folder the first time it starts, and Cmd-, opens it.
+
+## Build the app
+
+```
+scripts/build.sh
+```
+
+This makes `build/Seance.app` and a zip of it to share. It's signed with your
+Developer ID and notarized by Apple, so it opens on other Macs without a warning.
+Set `SEANCE_NOTARY_PROFILE` to the name of your `notarytool` keychain profile first.
+The app holds SBCL and the libraries, so those Macs don't need Homebrew. They do need Apple Silicon and macOS 26, because
+that's what Homebrew's SBCL and raylib are built for.
+
+`--install` also copies it to `/Applications`. `--no-notarize` skips Apple, which
+takes seconds instead of minutes. The version number is in `seance.asd`, the name
+and bundle identifier are at the top of the script, and the icon is in `assets/`.
+
+## Keys
+
+In key names `s-` is Cmd, `C-` is Ctrl and `M-` is Option, like in Emacs. Keys
+that aren't in this table go to the shell.
+
+| Key | Does |
+|---|---|
+| Cmd-X | Run a command by name. Type to filter, arrows to choose. |
+| Cmd-E | Evaluate Lisp inside the terminal. Up arrow brings back earlier lines. |
+| Cmd-/ | Say what the next key does |
+| Cmd-. | Open a command's source in your editor |
+| Cmd-, and Cmd-R | Open `init.lisp`, and load it again |
+| Cmd-C, Cmd-V | Copy (drag to select), paste |
+| Cmd-= , Cmd-- | Bigger, smaller text |
+| Cmd-Up, Cmd-Down | Scroll (the wheel works too) |
+| Cmd-K | Clear |
+| Cmd-T | Next color theme |
+| Cmd-O | Open the last web address on screen (from `init.lisp`) |
+| Cmd-J then L | Run `ls -la` (from `init.lisp`) |
+
+## Change it while it runs
+
+**From the terminal itself.** Press Cmd-E and type one of these:
+
+```lisp
+(setf *cursor-color* '(120 255 160))
+(defun mode-line () (format nil "~A | ~D messages" (terminal-title *terminal*) (length *messages*)))
+(defcommand hello () "Say hi." (message "Hello from Lisp"))
+(define-key *global-map* "s-y" 'hello)
+```
+
+The second one replaces the function that writes the bottom bar. After the last
+two, Cmd-Y works, and `hello` is in the Cmd-X list.
+
+**From Emacs.** With the terminal running, `M-x sly-connect`, host `127.0.0.1`,
+port `4005`. If something else has that port, Seance takes the next one and says so in
+the bottom bar when it starts. It uses `start-slynk` from your `~/.sbclrc`.
+Open `src/draw.lisp`, find `draw-cursor`, and make the cursor a thin bar by changing its first `*cell-width*` to `2`:
+
+```lisp
+(draw-rectangle (column-x column) (row-y row) 2 *cell-height* *cursor-color*)
+```
+
+Put point in the function and press `C-c C-c`. The cursor changes on the next frame.
+
+**For good.** Put it in your `init.lisp`, which has more examples to uncomment.
+
+**If you break something**, the error shows in the bottom bar and the terminal
+carries on. Cmd-X `restore-functions` loads the originals again. To get errors in
+Sly's debugger instead, evaluate `(setf *debug-on-error* t)`; the window freezes
+until you pick a restart.
+
+## Building blocks
+
+| To | Use |
+|---|---|
+| Type into the shell | `(send-string (format nil "ls~%"))` |
+| Read the screen | `(screen-text)`, `(row-text 0)`, `(terminal-cursor *terminal*)`, `(terminal-title *terminal*)` |
+| Say something | `(message "~D files" 3)` |
+| Ask for a line of text | `(ask "Name: " (lambda (name) ...))` |
+| Make a command and bind it | `defcommand`, `define-key` |
+| Wrap a function | `(advise 'draw-cursor 'label (lambda (original) ...))`, `unadvise` |
+| Run code on events | `(add-hook *frame-hook* 'f)`, `*output-hook*`, `*startup-hook*` |
+| Draw | `draw-text`, `draw-rectangle`, `column-x`, `row-y` |
+
+Commands are safe to call from Emacs. Wrap anything else that touches the terminal
+from there in `(with-lock ...)`, because libghostty-vt isn't thread-safe.
+
+## Where things are
+
+`src/` loads in this order (the list is in `seance.asd`), and each file only builds
+on the ones above it.
+
+| File in `src/` | What's in it |
+|---|---|
+| `package.lisp` | The one package, `seance` |
+| `paths.lisp` | Where files are, from source or in the app |
+| `raylib.lisp` | The C functions for the window, GPU and input. All start with `rl-`. |
+| `pty.lisp` | Starting a shell, reading from it and writing to it |
+| `core.lisp` | What everything's built with: `defcommand`, keymaps, hooks, `advise`, `message`, errors, the lock |
+| `terminal.lisp` | A shell and its screen, through libghostty-vt: text, cursor, selection, scrolling |
+| `theme.lisp` | Colors and themes |
+| `fonts.lisp` | Font settings, and turning characters into pictures |
+| `draw.lisp` | Drawing the window: `draw-frame`, `draw-text`, `draw-cursor` |
+| `bar.lisp` | The bottom bar. `mode-line` is its text. |
+| `minibuffer.lisp` | The prompt in the bottom bar: `ask`, completion, history |
+| `keys.lisp` | From a key press to a command, or to bytes for the shell |
+| `mouse.lisp` | Selecting, the wheel, and mouse reporting to programs |
+| `commands.lisp` | Everyday commands: copy, paste, text size, scroll, clear, Cmd-X |
+| `develop.lisp` | Commands for changing Seance: Cmd-E, find source, load init, restore, the Sly server |
+| `bindings.lisp` | The default keys, all in one place |
+| `main.lisp` | `start`, the frame loop, the window's size and title, screenshots |
+| `app.lisp` | Starting inside `Seance.app` |
+
+| Elsewhere | |
+|---|---|
+| `init.lisp` | The configuration new users start with |
+| `seance`, `run.lisp`, `load.lisp` | Starting from source |
+| `scripts/build.sh`, `scripts/test.sh` | Building the app, running the tests |
+| `tests/tests.lisp` | Checks that don't need a window |
+| `assets/icon.svg`, `assets/icon-small.svg` | The app's icon, and a bolder drawing of it for 32 pixels and below |
+| `vendor/cl-libghostty` | The binding, unmodified, pinned at commit 39c4b33. It builds libghostty-vt 1.0.2. |
+
+A new command goes in `commands.lisp` with its key in `bindings.lisp`. A new subject
+gets its own file, added to `seance.asd` above `bindings`. If only you want it, it
+goes in `~/.config/seance/init.lisp` instead.
+
+Everything about one shell and its screen is in a `terminal` object. `*terminal*` is
+the current one and `*terminals*` is all of them, so tabs and splits can be built
+with `open-terminal` and by binding `*terminal*`, like Emacs' current buffer.
+
+## Not there yet
+
+Tabs and splits, color emoji, ligatures, italics, the bell, images, searching the
+scrollback, and changing the 16 ANSI colors.

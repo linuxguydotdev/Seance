@@ -1,0 +1,42 @@
+# Seance
+
+A macOS terminal emulator in Common Lisp (SBCL) on libghostty-vt, extended from the
+inside like Emacs. It's a personal app, edited by hand and with an LLM. `README.md`
+says what each file holds ("Where things are"); keep that table true.
+
+## Check your work
+
+- `scripts/test.sh` runs the tests that don't need a window, in a few seconds. Add a
+  `check` to `tests/tests.lisp` for what you change.
+- `./seance` opens the real window. Set `XDG_CONFIG_HOME` to an empty folder to leave
+  the person's own `~/.config/seance/init.lisp` out of it. The Slynk port it prints
+  lets you evaluate Lisp in it; `(screenshot)` saves a picture in the home folder.
+- `scripts/build.sh --no-notarize` builds the app. Check it too after changing
+  `paths.lisp`, `app.lisp`, `main.lisp` or how files load. Without the flag it sends
+  the app to Apple.
+
+## Rules
+
+- **One package, `seance`.** `init.lisp` is in it too, so it can replace anything.
+  Don't split it or add exports.
+- **Everything can be replaced while it runs.** Call functions by name, not through
+  saved function objects. Use `defvar` or `defparameter` for settings, `defcommand`
+  for anything a person would run, and a hook where others will want to join in.
+- **The lock.** libghostty-vt isn't thread-safe. The frame loop holds `*lock*`, and
+  commands take it. Other code that touches a terminal from another thread needs
+  `with-lock`.
+- **Draw only on the main thread**, inside the frame loop. `rl-` drawing calls from
+  Sly's thread hang or crash. Set a variable or use `*frame-hook*` instead.
+- **`*terminal*` is the current terminal**, like Emacs' current buffer. Don't keep
+  state about one shell in a global; put a slot on `terminal`.
+- **raylib only gets numbers and pointers**, not structs by value, so add the
+  `rlgl`-level function to `raylib.lisp` if one is missing.
+- A new file goes in `seance.asd`, above `bindings`. `restore-functions` reads that
+  list, so loading a file twice has to be harmless.
+- Leave `vendor/cl-libghostty` unmodified.
+
+## Style
+
+Plain words and whole names (`columns`, not `cols`). Every file opens with a comment
+saying what it's for. Docstrings on commands show in Cmd-X, so write them for a person.
+Lines stay under about 95 characters.

@@ -1,0 +1,153 @@
+;;;; tests.lisp — checks that don't need a window. Run them with scripts/test.sh.
+;;;; They start real shells, but never read your init.lisp.
+;;;;
+;;;; Add one with CHECK: a description, then a form that should be true.
+
+(in-package :seance)
+
+(defvar *failures* 0)
+
+(defmacro check (description form)
+  `(let ((value (handler-case ,form
+                  (error (condition) (format t "~&  ~A~%" condition) nil))))
+     (format t "~&~:[FAIL~;ok  ~] ~A~%" value ,description)
+     (unless value (incf *failures*))))
+
+(defun run-shells-until (predicate &optional (seconds 5))
+  "Do the frame loop's work with the shells until PREDICATE is true."
+  (loop with deadline = (+ (now) seconds)
+        do (serve-shells)
+           (when *terminal* (update-screen))
+           (when (funcall predicate) (return t))
+           (when (> (now) deadline) (return nil))
+           (sleep 0.01)))
+
+(defun on-screen-p (text) (search text (screen-text)))
+
+(defmacro sent-by (&body body)
+  "The bytes BODY sends to the shell, as a list, without sending them."
+  `(let ((sent '()))
+     (advise 'send-bytes 'test (lambda (original bytes)
+                                 (declare (ignore original))
+                                 (setf sent (append sent (coerce bytes 'list)))))
+     (unwind-protect (progn ,@body) (unadvise 'send-bytes 'test))
+     sent))
+
+;;; Keymaps and commands
+
+(defcommand test-command () "A test." (message "ran it"))
+
+(let ((map (make-keymap)))
+  (define-key map "s-C-x" 'one)
+  (define-key map "s-j l" 'two)
+  (check "modifiers can be in any order" (eq 'one (lookup-key map "C-s-x")))
+  (check "sequences nest" (eq 'two (lookup-key (lookup-key map "s-j") "l")))
+  (check "where-is finds a sequence" (equal "s-j l" (where-is 'two map)))
+  (define-key map "s-j l" nil)
+  (check "NIL unbinds" (null (where-is 'two map))))
+
+(check "every default key runs a real command"
+       (labels ((all-good (map)
+                  (loop for binding being the hash-values of map
+                        always (if (hash-table-p binding)
+                                   (all-good binding)
+                                   (member binding *commands*)))))
+         (all-good *global-map*)))
+(check "commands are found by part of their name"
+       (member 'scroll-up (matching-commands "up scr")))
+(check "a failing command is reported, not signaled"
+       (progn (defcommand test-failure () (error "oh no"))
+              (call-command 'test-failure)
+              (search "oh no" (first *messages*))))
+(setf *commands* (remove 'test-failure *commands*))
+
+;;; Hooks and advice
+
+(let ((*frame-hook* (list 'no-such-function)))
+  (run-hook *frame-hook*)
+  (check "a failing hook function is removed" (null *frame-hook*)))
+(check "advice wraps, and comes off"
+       (and (progn (advise 'command-summary 'test (lambda (original name)
+                                                    (string-upcase (funcall original name))))
+                   (string= "A TEST." (command-summary 'test-command)))
+            (progn (unadvise 'command-summary 'test)
+                   (string= "A test." (command-summary 'test-command)))))
+
+;;; A terminal
+
+(setf *shell* "/bin/sh" *shell-directory* "/tmp")
+(open-terminal :columns 40 :lines 10)
+
+(check "the shell runs and we see its output"
+       (progn (send-string (format nil "echo $((6*7))-ok~%"))
+              (run-shells-until (lambda () (on-screen-p "42-ok")))))
+(check "the shell knows its size, and Ctrl-C works"
+       (progn (send-string (format nil "stty size; sleep 60~%"))
+              (run-shells-until (lambda () (on-screen-p "10 40")))
+              (send-bytes #(3))
+              (send-string (format nil "echo sta''tus $?~%"))
+              (run-shells-until (lambda () (on-screen-p "status 130")))))
+(check "resizing reaches the shell"
+       (progn (resize-terminal 50 12 9 20)
+              (send-string (format nil "stty size~%"))
+              (run-shells-until (lambda () (on-screen-p "12 50")))))
+
+(flet ((show (text)
+         (feed-terminal (sb-ext:string-to-octets text :external-format :utf-8))
+         (update-screen)))
+  (let ((escape (string #\Escape)))
+    (show (format nil "~A[2J~:*~A[H~:*~A[1;31mred~:*~A[0m 漢é~%" escape))
+    (let ((cell (aref (aref (terminal-screen *terminal*) 0) 0)))
+      (check "colors and styles arrive"
+             (and (cell-foreground cell) (logtest vt:+style-bold+ (cell-flags cell)))))
+    (check "wide characters read back once" (string= "red 漢é" (row-text 0)))
+    (setf (terminal-selection *terminal*) '((0 2) (0 0)))
+    (check "selecting backwards works" (string= "red" (selected-text)))
+    (show (format nil "~A[?1049h" escape))
+    (check "full-screen programs are noticed" (full-screen-program-p))
+    (show (format nil "~A[?1049l" escape))))
+
+(check "keys become the right bytes"
+       (equal '(3 27 98 27 91 65 13)
+              (sent-by (handle-key "C-c" :code 67 :modifiers '(:control) :text "c")
+                       (handle-key "M-b" :code 66 :modifiers '(:meta) :text "b")
+                       (handle-key "<up>" :code 265)
+                       (handle-key "RET" :code 257))))
+(check "bound keys don't reach the shell"
+       (progn (define-key *global-map* "s-<f12>" 'test-command)
+              (and (null (sent-by (handle-key "s-<f12>" :modifiers '(:super))))
+                   (string= "ran it" (first *messages*)))))
+(define-key *global-map* "s-<f12>" nil)
+(check "Cmd-E evaluates"
+       (progn (handle-key "s-e")
+              (loop for character across "(+ 1 2)"
+                    do (handle-key (string character) :text (string character)))
+              (handle-key "RET")
+              (string= "3" (first *messages*))))
+
+;;; Several terminals
+
+(let ((first *terminal*)
+      (second (open-terminal :columns 40 :lines 10)))
+  (send-string (format nil "echo sec''ond~%"))
+  (check "a second terminal has its own shell and screen"
+         (and (run-shells-until (lambda () (on-screen-p "second")))
+              (let ((*terminal* first)) (update-screen) (not (on-screen-p "second")))))
+  (send-string (format nil "exit~%"))
+  (check "when its shell exits, the first is current again"
+         (and (run-shells-until (lambda () (not (member second *terminals*))))
+              (eq *terminal* first) (not *quit*)))
+  (send-string (format nil "exit~%"))
+  (check "when the last one exits, Seance quits" (run-shells-until (lambda () *quit*))))
+
+;;; The files
+
+(check "restore-functions loads every file, and undoes changes"
+       (progn (setf (fdefinition 'mix) (lambda (&rest arguments) arguments))
+              (restore-functions)
+              (equal '(5 5 5) (mix '(0 0 0) '(10 10 10) 1/2))))
+(check "init.lisp loads"
+       (progn (load-quietly (merge-pathnames "init.lisp" *seance-directory*)) t))
+
+(format t "~&~:[~D failed~;All passed~]~%" (zerop *failures*) *failures*)
+(sb-ext:exit :code (if (zerop *failures*) 0 1) :abort t)

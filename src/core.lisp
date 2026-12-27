@@ -1,0 +1,203 @@
+;;;; core.lisp — the parts that make this Emacs-like: commands, keymaps, hooks,
+;;;; advice and messages. Nothing here knows about terminals.
+
+(in-package :seance)
+
+;;; ---------------------------------------------------------------------------
+;;; The lock. libghostty-vt isn't thread-safe, and code you evaluate from Emacs
+;;; runs on another thread. The frame loop holds this lock while it works and
+;;; lets go between frames. Commands take it for you.
+
+(defvar *lock* (sb-thread:make-mutex :name "terminal"))
+
+(defmacro with-lock (&body body)
+  "Run BODY while the frame loop is between frames."
+  `(sb-thread:with-recursive-lock (*lock*) ,@body))
+
+;;; ---------------------------------------------------------------------------
+;;; Messages
+
+(defvar *messages* '() "Everything MESSAGE has said, newest first.")
+(defvar *message-time* 0)
+(defvar *message-seconds* 6 "How long a message covers the mode line.")
+
+(defun now () (/ (get-internal-real-time) (float internal-time-units-per-second 1d0)))
+
+(defun message (control &rest arguments)
+  "Show a line in the bottom bar. Arguments are the same as FORMAT's."
+  (let ((text (apply #'format nil control arguments)))
+    (push text *messages*)
+    (setf *message-time* (now))
+    text))
+
+(defun current-message ()
+  (when (and *messages* (< (- (now) *message-time*) *message-seconds*))
+    (first *messages*)))
+
+(defvar *minibuffer* nil "The prompt that's open in the bottom bar, or NIL.")
+
+;;; ---------------------------------------------------------------------------
+;;; Errors
+
+(defvar *debug-on-error* nil
+  "NIL shows an error in the bottom bar and carries on. T opens the debugger,
+in Emacs if Sly is connected. The window freezes until you pick a restart.")
+
+(defvar *last-error* nil "The last condition that was caught.")
+
+(defun debugger-available-p ()
+  "Seance.app has no shell to show SBCL's debugger in, so there it needs Sly."
+  (or (not *in-app*)
+      (let ((connections (find-symbol "*CONNECTIONS*" (or (find-package :slynk) :cl))))
+        (and connections (boundp connections) (symbol-value connections)))))
+
+(defmacro reporting-errors ((what) &body body)
+  "Run BODY. If it fails, say so in the bottom bar and return NIL."
+  `(call-reporting-errors ,what (lambda () ,@body)))
+
+(defun call-reporting-errors (what function)
+  (restart-case
+      (handler-bind ((error
+                       (lambda (condition)
+                         (setf *last-error* condition)
+                         (unless (and *debug-on-error* (debugger-available-p))
+                           (message "~A: ~A" what
+                                    (format nil "~{~A~^ ~}"
+                                            (split-words
+                                             (substitute #\Space #\Newline
+                                                         (princ-to-string condition)))))
+                           (invoke-restart 'carry-on)))))
+        (funcall function))
+    (carry-on ()
+      :report "Give up on this and keep the terminal running."
+      nil)))
+
+;;; ---------------------------------------------------------------------------
+;;; Commands: functions you can bind to a key or run by name with Cmd-X.
+
+(defvar *commands* '() "Names of all commands.")
+
+(defmacro defcommand (name lambda-list &body body)
+  "Define NAME as a function, and list it as a command. It's called with no
+arguments from a key, so make any arguments optional."
+  (multiple-value-bind (docstring body)
+      (if (and (stringp (first body)) (rest body))
+          (values (first body) (rest body))
+          (values nil body))
+    `(progn
+       (defun ,name ,lambda-list
+         ,@(when docstring (list docstring))
+         (with-lock ,@body))
+       (pushnew ',name *commands*)
+       ',name)))
+
+(defvar *this-command* nil "The command that's running.")
+(defvar *last-command* nil "The command that ran before it.")
+
+(defun call-command (name)
+  (let ((*this-command* name))
+    (reporting-errors ((string-downcase name))
+      (funcall name)))
+  (setf *last-command* name))
+
+(defun command-summary (name)
+  "The first line of NAME's documentation."
+  (let ((text (or (documentation name 'function) "")))
+    (subseq text 0 (position #\Newline text))))
+
+;;; ---------------------------------------------------------------------------
+;;; Keymaps. Keys are written the way Emacs writes them: "s-x" is Cmd-X (s is
+;;; super), "C-c" Ctrl-C, "M-b" Option-B, "s-<up>" Cmd-Up, and "s-j w" is Cmd-J
+;;; followed by W. Shift shows in the character: "s-X", "s-+". Special keys are
+;;; RET TAB ESC SPC DEL <up> <down> <left> <right> <prior> <next> <home> <end>
+;;; <deletechar> <f1>..<f12>, and take S- for shift.
+
+(defun make-keymap () (make-hash-table :test 'equal))
+
+(defvar *global-map* (make-keymap)
+  "Keys the terminal handles itself. Any other key goes to the shell.")
+
+(defun split-words (string)
+  (loop with start = 0
+        for end = (position #\Space string :start start)
+        for word = (subseq string start end)
+        unless (string= word "") collect word
+        while end
+        do (setf start (1+ end))))
+
+(defun canonical-key (key)
+  "KEY with its modifiers in the order C- M- S- s-, so that spellings compare equal."
+  (let ((modifiers '()))
+    (loop while (and (> (length key) 2)
+                     (char= (char key 1) #\-)
+                     (find (char key 0) "CMSs"))
+          do (push (char key 0) modifiers)
+             (setf key (subseq key 2)))
+    (format nil "~{~C-~}~A"
+            (loop for m across "CMSs" when (member m modifiers) collect m)
+            key)))
+
+(defun define-key (keymap keys command)
+  "Make KEYS run COMMAND, a symbol. NIL unbinds them."
+  (loop for (key . more) on (mapcar #'canonical-key (split-words keys))
+        do (cond ((and more (hash-table-p (gethash key keymap)))
+                  (setf keymap (gethash key keymap)))
+                 (more (setf keymap (setf (gethash key keymap) (make-keymap))))
+                 (command (setf (gethash key keymap) command))
+                 (t (remhash key keymap))))
+  command)
+
+(defun lookup-key (keymap key) (values (gethash key keymap)))
+
+(defun where-is (command &optional (keymap *global-map*) (prefix ""))
+  "The first key sequence that runs COMMAND, or NIL."
+  (let ((found '()))
+    (loop for key being the hash-keys of keymap using (hash-value binding)
+          do (cond ((eq binding command) (push (concatenate 'string prefix key) found))
+                   ((hash-table-p binding)
+                    (let ((deeper (where-is command binding
+                                            (concatenate 'string prefix key " "))))
+                      (when deeper (push deeper found))))))
+    (first (sort found (lambda (a b) (or (< (length a) (length b))
+                                         (and (= (length a) (length b)) (string> a b))))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Hooks: lists of functions to call when something happens.
+
+(defvar *startup-hook* '() "Called once, when the window is open and the shell is running.")
+(defvar *output-hook* '() "Called with each vector of bytes the shell prints.")
+(defvar *frame-hook* '() "Called at the end of every frame, to draw on top.")
+
+(defmacro add-hook (hook function)
+  "Add FUNCTION, preferably a symbol, to HOOK: (add-hook *frame-hook* 'my-function)."
+  `(with-lock (pushnew ,function ,hook)))
+
+(defmacro remove-hook (hook function)
+  `(with-lock (setf ,hook (remove ,function ,hook))))
+
+(defmacro run-hook (hook &rest arguments)
+  "Call each function in HOOK. One that fails is reported and removed, so a
+mistake in a frame hook doesn't repeat 60 times a second."
+  (let ((function (gensym)) (ok (gensym)))
+    `(dolist (,function ,hook)
+       (let ((,ok nil))
+         (reporting-errors ((format nil "~(~A~) removed from ~(~A~)" ,function ',hook))
+           (funcall ,function ,@arguments)
+           (setf ,ok t))
+         (unless ,ok (setf ,hook (remove ,function ,hook)))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Advice: wrap any function of the terminal without rewriting it.
+
+(defun advise (name label wrapper)
+  "Call WRAPPER instead of the function NAME. WRAPPER gets the original function,
+then the arguments. LABEL names this piece of advice, so you can replace it or
+UNADVISE it."
+  (with-lock
+    (sb-int:encapsulate name label wrapper)
+    name))
+
+(defun unadvise (name label)
+  (with-lock
+    (sb-int:unencapsulate name label)
+    name))

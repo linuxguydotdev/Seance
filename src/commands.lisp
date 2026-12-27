@@ -1,0 +1,78 @@
+;;;; commands.lisp — the everyday commands. Commands about one part of Seance live
+;;;; with that part: themes in theme.lisp, changing Seance itself in develop.lisp.
+;;;; They're written with the same functions you have in init.lisp.
+
+(in-package :seance)
+
+(defcommand copy ()
+  "Copy the selected text."
+  (let ((text (selected-text)))
+    (cond (text (rl-set-clipboard-text text)
+                (message "Copied ~D character~:P" (length text)))
+          (t (message "Nothing is selected. Drag over some text first.")))))
+
+(defcommand paste ()
+  "Paste the clipboard into the shell."
+  (let ((bytes (sb-ext:string-to-octets (or (rl-clipboard-text) "") :external-format :utf-8)))
+    (when (plusp (length bytes))
+      (send-bytes (vt:paste-encode bytes :bracketed (terminal-mode-p 2004)))
+      (scroll-view-to-bottom))))
+
+(defcommand bigger-text ()
+  "Make the text bigger."
+  (setf *font-size* (min 72 (+ *font-size* 2))))
+
+(defcommand smaller-text ()
+  "Make the text smaller."
+  (setf *font-size* (max 8 (- *font-size* 2))))
+
+(defcommand scroll-up ()
+  "Look back half a screen."
+  (scroll-view (- (floor (terminal-lines *terminal*) 2))))
+
+(defcommand scroll-down ()
+  "Go forward half a screen."
+  (scroll-view (floor (terminal-lines *terminal*) 2)))
+
+(defcommand scroll-to-bottom ()
+  "Go back to the prompt."
+  (scroll-view-to-bottom))
+
+(defcommand clear-screen ()
+  "Clear the screen and the scrollback."
+  (feed-terminal (sb-ext:string-to-octets (format nil "~C[3J" #\Escape)))
+  (send-bytes #(12)))                   ; Ctrl-L: the shell draws its prompt again
+
+(defvar *screenshot-wanted* nil "Set to T to take a picture of the next frame.")
+
+(defcommand screenshot ()
+  "Save a picture of the window in your home folder."
+  (setf *screenshot-wanted* t))
+
+(defvar *quit* nil "Set to T to close Seance after this frame.")
+
+(defcommand quit ()
+  "Close Seance."
+  (setf *quit* t))
+
+;;; ---------------------------------------------------------------------------
+;;; Running commands by name
+
+(defun command-line (name)
+  "How a command is listed under Cmd-X."
+  (format nil "~(~30A~) ~14A ~A" name (or (where-is name) "") (command-summary name)))
+
+(defun matching-commands (text)
+  "Commands whose name contains every word of TEXT."
+  (let ((words (split-words text)))
+    (sort (remove-if-not (lambda (name)
+                           (every (lambda (word) (search word (symbol-name name)
+                                                         :test #'char-equal))
+                                  words))
+                         *commands*)
+          #'string<)))
+
+(defcommand execute-command ()
+  "Run a command by name."
+  (ask "Command: " #'call-command
+       :candidates 'matching-commands :describe 'command-line))

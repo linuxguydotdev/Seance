@@ -1,0 +1,12 @@
+;;;; load.lisp — build libghostty-vt if it's missing, then load Seance without
+;;;; starting it. Used by run.lisp and by scripts/build.sh.
+
+(let* ((here (uiop:pathname-directory-pathname *load-truename*))
+       (binding (merge-pathnames "vendor/cl-libghostty/" here)))
+  (unless (probe-file (merge-pathnames "libghostty-vt.1.dylib" binding))
+    (format t "Building libghostty-vt (once, about a minute)...~%")
+    (uiop:run-program (list "sh" (namestring (merge-pathnames "libghostty.sh" binding)))
+                      :output t :error-output t))
+  (asdf:load-asd (merge-pathnames "cl-libghostty.asd" binding))
+  (asdf:load-asd (merge-pathnames "seance.asd" here))
+  (funcall (find-symbol "QUICKLOAD" "QL") :seance :silent t))
