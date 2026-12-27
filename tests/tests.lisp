@@ -175,8 +175,8 @@
               (and (null (sent-by (handle-key "s-<f12>" :modifiers '(:super))))
                    (string= "ran it" (first *messages*)))))
 (define-key *global-map* "s-<f12>" nil)
-(check "Cmd-E evaluates"
-       (progn (handle-key "s-e")
+(check "eval-expression evaluates"
+       (progn (eval-expression)
               (loop for character across "(+ 1 2)"
                     do (handle-key (string character) :text (string character)))
               (handle-key "RET")

@@ -38,5 +38,5 @@ says what each file holds ("Where things are"); keep that table true.
 ## Style
 
 Plain words and whole names (`columns`, not `cols`). Every file opens with a comment
-saying what it's for. Docstrings on commands show in Cmd-X, so write them for a person.
+saying what it's for. Docstrings on commands show in Option-X, so write them for a person.
 Lines stay under about 95 characters.

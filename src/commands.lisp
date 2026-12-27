@@ -59,7 +59,7 @@
 ;;; Running commands by name
 
 (defun command-line (name)
-  "How a command is listed under Cmd-X."
+  "How a command is listed under M-x."
   (format nil "~(~30A~) ~14A ~A" name (or (where-is name) "") (command-summary name)))
 
 (defun matching-commands (text)

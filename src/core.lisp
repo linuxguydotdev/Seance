@@ -81,7 +81,7 @@ in Emacs if Sly is connected. The window freezes until you pick a restart.")
       nil)))
 
 ;;; ---------------------------------------------------------------------------
-;;; Commands: functions you can bind to a key or run by name with Cmd-X.
+;;; Commands: functions you can bind to a key or run by name with M-x.
 
 (defvar *commands* '() "Names of all commands.")
 

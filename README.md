@@ -46,17 +46,14 @@ that aren't in this table go to the shell.
 
 | Key | Does |
 |---|---|
-| Cmd-X | Run a command by name. Type to filter, arrows to choose. |
-| Cmd-E | Evaluate Lisp inside the terminal. Up arrow brings back earlier lines. |
+| Option-X | Run a command by name. Type to filter, arrows to choose. |
+| Option-: | Evaluate Lisp inside the terminal. Up arrow brings back earlier lines. |
 | Cmd-H | Help: the keys after it are below |
-| Cmd-/ | Say what the next key does |
-| Cmd-. | Open a command's source in your editor |
 | Cmd-, and Cmd-R | Open `init.lisp`, and load it again |
 | Cmd-C, Cmd-V | Copy (drag to select), paste |
 | Cmd-= , Cmd-- | Bigger, smaller text |
 | Cmd-Up, Cmd-Down | Scroll (the wheel works too) |
 | Cmd-K | Clear |
-| Cmd-Shift-T | Next color theme |
 | Cmd-O | Open the last web address on screen (from `init.lisp`) |
 | Cmd-J then L | Run `ls -la` (from `init.lisp`) |
 
@@ -83,7 +80,7 @@ buffers running, and Cmd-B gets them back.
 | Cmd-Shift-], Cmd-Shift-[ | Next, previous tab |
 
 Click a pane or a tab to go there, and drag the line between two panes to resize them.
-Cmd-X also has `new-buffer`, for a new shell in this pane, and `rename-buffer`, `rename-tab`,
+Option-X also has `new-buffer`, for a new shell in this pane, and `rename-buffer`, `rename-tab`,
 `close-tab` and `balance-panes`.
 
 When a shell ends, its panes close. The last pane shows another buffer instead, and when
@@ -92,7 +89,7 @@ is as big as the smaller one, and both scroll together.
 
 Each window is a Seance of its own, because raylib can only have one. So a window has its
 own buffers, tabs and icon in the Dock, Cmd-Q quits only that one, and a change you make
-with Cmd-E stays in it. Emacs connects to each on its own port.
+with Option-: stays in it. Emacs connects to each on its own port.
 
 ## Help
 
@@ -132,7 +129,7 @@ own copy, which is read-only: put your changes in `init.lisp`.
 
 ## Change it while it runs
 
-**From the terminal itself.** Press Cmd-E and type one of these:
+**From the terminal itself.** Press Option-: and type one of these:
 
 ```lisp
 (setf *cursor-color* '(120 255 160))
@@ -142,7 +139,7 @@ own copy, which is read-only: put your changes in `init.lisp`.
 ```
 
 The second one replaces the function that writes the bottom bar. After the last
-two, Cmd-Y works, and `hello` is in the Cmd-X list.
+two, Cmd-Y works, and `hello` is in the Option-X list.
 
 **From Emacs.** With the terminal running, `M-x sly-connect`, host `127.0.0.1`,
 port `4005`. If something else has that port, Seance takes the next one and says so in
@@ -158,7 +155,7 @@ Put point in the function and press `C-c C-c`. The cursor changes on the next fr
 **For good.** Put it in your `init.lisp`, which has more examples to uncomment.
 
 **If you break something**, the error shows in the bottom bar and the terminal
-carries on. Cmd-X `restore-functions` loads the originals again. To get errors in
+carries on. Option-X `restore-functions` loads the originals again. To get errors in
 Sly's debugger instead, evaluate `(setf *debug-on-error* t)`; the window freezes
 until you pick a restart.
 
@@ -199,8 +196,8 @@ configure it, and `:xterm-dark` is light gray on black. For others, define your 
 (use-theme :mine)
 ```
 
-`use-theme` goes after the theme or its plugin. Cmd-Shift-T goes through all the
-themes there are.
+`use-theme` goes after the theme or its plugin. `next-theme`, from Option-X, goes through all
+the themes there are.
 
 A color is `"#rrggbb"` or `(r g b)`. All of them are optional:
 
@@ -254,7 +251,7 @@ system all have the plugin's name:
                (:file "commands")))
 ```
 
-After editing a plugin, run `reload-plugin` from Cmd-X, or press Cmd-R to load
+After editing a plugin, run `reload-plugin` from Option-X, or press Cmd-R to load
 `init.lisp` and all its plugins again. Both compile from source, in the app too. If a
 plugin fails, the bottom bar says so and the rest of `init.lisp` still loads. To remove
 one, delete its line and restart.
@@ -292,8 +289,8 @@ on the ones above it.
 | `tabs.lisp` | The tab commands, and the bar at the top |
 | `keys.lisp` | From a key press to a command, or to bytes for the shell |
 | `mouse.lisp` | Clicking panes and tabs, dragging the lines between panes, selecting, the wheel, and mouse reporting to programs |
-| `commands.lisp` | Everyday commands: copy, paste, text size, scroll, clear, Cmd-X |
-| `develop.lisp` | Commands for changing Seance: Cmd-E, find source, load init, restore, plugins, the Sly server |
+| `commands.lisp` | Everyday commands: copy, paste, text size, scroll, clear, Option-X |
+| `develop.lisp` | Commands for changing Seance: Option-:, find source, load init, restore, plugins, the Sly server |
 | `help.lisp` | Cmd-H: looking up what's defined, and `show-help`, which puts it on screen |
 | `bindings.lisp` | The default keys, all in one place |
 | `main.lisp` | `start`, the frame loop, `new-window`, the window's size, place and title, screenshots |
