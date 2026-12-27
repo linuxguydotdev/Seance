@@ -1,5 +1,5 @@
 ;;;; develop.lisp — changing Seance while it runs: evaluating Lisp, finding source,
-;;;; loading files again, and the server that Emacs connects to.
+;;;; loading files again, plugins, and the server that Emacs connects to.
 
 (in-package :seance)
 
@@ -84,8 +84,11 @@
 
 (defcommand reload-init ()
   "Load init.lisp again."
-  (load-quietly *init-file*)
-  (message "Loaded ~A" (file-namestring *init-file*)))
+  (let ((before *messages*))
+    (load-quietly *init-file*)
+    ;; Leave a plugin's error in view.
+    (when (eq before *messages*)
+      (message "Loaded ~A" (file-namestring *init-file*)))))
 
 (defvar *source-files*
   ;; Loading raylib.lisp again would load the C libraries twice, and the others
@@ -100,6 +103,48 @@
   (dolist (name *source-files*)
     (load-quietly (source-file name)))
   (message "Seance's functions are back to how they are in src/. Cmd-R loads init.lisp again."))
+
+;;; ---------------------------------------------------------------------------
+;;; Plugins: a file, or a folder with an ASDF system, in plugins/ next to init.lisp
+
+(defvar *plugins* '() "The plugins init.lisp uses, for RELOAD-PLUGIN.")
+
+(defun plugin-file (name)
+  "What to load for the plugin NAME: plugins/NAME/NAME.asd if there is one,
+and otherwise plugins/NAME.lisp."
+  (flet ((file (control)
+           (merge-pathnames (format nil control (string-downcase name)) (config-directory))))
+    (or (probe-file (file "plugins/~A/~:*~A.asd"))
+        (file "plugins/~A.lisp"))))
+
+(defun load-plugin (name)
+  "Load the plugin NAME from source, all of it. ASDF's LOAD-SYSTEM would skip
+files that haven't changed, and keep old copies of Seance's macros."
+  (let ((file (plugin-file name)))
+    (if (string= (pathname-type file) "asd")
+        (handler-bind ((warning #'muffle-warning))
+          (asdf:load-asd file)
+          (asdf:operate 'asdf:load-source-op (string-downcase name) :force t))
+        (load-quietly file))))
+
+(defun use-plugin (name)
+  "Load the plugin called NAME, such as :which-key. If it fails, say so and
+return NIL, so the rest of init.lisp still loads."
+  (with-lock
+    (pushnew name *plugins* :test #'string-equal)
+    (reporting-errors ((format nil "Plugin ~(~A~)" name))
+      (load-plugin name)
+      name)))
+
+(defun matching-plugins (text)
+  (remove-if-not (lambda (name) (search text (string name) :test #'char-equal)) *plugins*))
+
+(defcommand reload-plugin ()
+  "Load a plugin again after editing it."
+  (ask "Reload plugin: "
+       (lambda (name)
+         (when (use-plugin name) (message "Loaded ~(~A~)" name)))
+       :candidates 'matching-plugins :describe 'string-downcase))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Connecting from Emacs

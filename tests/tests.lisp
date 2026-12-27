@@ -149,5 +149,55 @@
 (check "init.lisp loads"
        (progn (load-quietly (merge-pathnames "init.lisp" *seance-directory*)) t))
 
+;;; Plugins, in a configuration folder of their own
+
+(let* ((folder (merge-pathnames (format nil "seance-test-~D/" (sb-posix:getpid))
+                                (uiop:temporary-directory)))
+       (*init-file* (merge-pathnames "init.lisp" folder))
+       (*plugins* '()))
+  (flet ((put (name text)
+           (let ((file (merge-pathnames name folder)))
+             (ensure-directories-exist file)
+             (with-open-file (out file :direction :output :if-exists :supersede)
+               (format out "(in-package :seance)~%~A~%" text))))
+         (value (name) (funcall (find-symbol name :seance))))
+    (advise 'config-directory 'test (lambda (original) (declare (ignore original)) folder))
+    (unwind-protect
+         (progn
+           (put "plugins/test-one.lisp" "(defun test-one () 1)")
+           (check "a plugin can be one file"
+                  (and (eq :test-one (use-plugin :test-one)) (eql 1 (value "TEST-ONE"))))
+           (put "plugins/test-many/test-many.asd"
+                "(asdf:defsystem \"test-many\" :serial t
+                   :components ((:file \"first\") (:file \"second\")))")
+           (put "plugins/test-many/first.lisp" "(defmacro test-many-value () 1)")
+           (put "plugins/test-many/second.lisp" "(defun test-many () (test-many-value))")
+           (check "a plugin can be several files"
+                  (and (use-plugin :test-many) (eql 1 (value "TEST-MANY"))))
+           (put "plugins/test-many/first.lisp" "(defmacro test-many-value () 2)")
+           (check "reload-plugin picks up an edit, also in files that use it"
+                  (progn (reload-plugin)
+                         (minibuffer-insert "many")
+                         (minibuffer-submit)
+                         (and (eql 2 (value "TEST-MANY"))
+                              (string= "Loaded test-many" (first *messages*)))))
+           (put "plugins/test-broken.lisp" "(error \"oh no\")")
+           (check "a broken plugin is reported, not signaled"
+                  (and (null (use-plugin :test-broken))
+                       (string= "Plugin test-broken: oh no" (first *messages*))))
+           (check "a missing plugin is too"
+                  (and (null (use-plugin :test-missing))
+                       (search "Plugin test-missing: " (first *messages*))))
+           (put "init.lisp" "(use-plugin :test-broken) (defun test-rest () :loaded)")
+           (check "init.lisp carries on after a broken plugin, and the error stays in view"
+                  (progn (reload-init)
+                         (and (eq :loaded (value "TEST-REST"))
+                              (search "oh no" (first *messages*)))))
+           (put "init.lisp" "(use-plugin :test-one)")
+           (check "reload-init says so when all is well"
+                  (progn (reload-init) (string= "Loaded init.lisp" (first *messages*)))))
+      (unadvise 'config-directory 'test)
+      (uiop:delete-directory-tree folder :validate t :if-does-not-exist :ignore))))
+
 (format t "~&~:[~D failed~;All passed~]~%" (zerop *failures*) *failures*)
 (sb-ext:exit :code (if (zerop *failures*) 0 1) :abort t)

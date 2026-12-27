@@ -100,12 +100,49 @@ until you pick a restart.
 | Say something | `(message "~D files" 3)` |
 | Ask for a line of text | `(ask "Name: " (lambda (name) ...))` |
 | Make a command and bind it | `defcommand`, `define-key` |
+| Load a plugin | `(use-plugin :which-key)`, explained below |
 | Wrap a function | `(advise 'draw-cursor 'label (lambda (original) ...))`, `unadvise` |
 | Run code on events | `(add-hook *frame-hook* 'f)`, `*output-hook*`, `*startup-hook*` |
 | Draw | `draw-text`, `draw-rectangle`, `column-x`, `row-y` |
 
 Commands are safe to call from Emacs. Wrap anything else that touches the terminal
 from there in `(with-lock ...)`, because libghostty-vt isn't thread-safe.
+
+## Plugins
+
+A plugin is Lisp that you load by name from `init.lisp`:
+
+```lisp
+(use-plugin :which-key)
+(setf *which-key-delay* 0.2)            ; its settings go after it
+```
+
+That loads `~/.config/seance/plugins/which-key.lisp`. A plugin with several files is a
+folder instead, with an ASDF system that lists them. The folder, the `.asd` file and the
+system all have the plugin's name:
+
+```lisp
+;;;; ~/.config/seance/plugins/notes/notes.asd
+(defsystem "notes"
+  :serial t
+  :components ((:file "store")          ; store.lisp, next to this file
+               (:file "commands")))
+```
+
+After editing a plugin, run `reload-plugin` from Cmd-X, or press Cmd-R to load
+`init.lisp` and all its plugins again. Both compile from source, in the app too. If a
+plugin fails, the bottom bar says so and the rest of `init.lisp` still loads. To remove
+one, delete its line and restart.
+
+To write one:
+
+- Start each Lisp file with `(in-package :seance)`, and names with the plugin's name.
+- Use `defvar` for settings, so loading it again keeps what you set.
+- Add functions to hooks by name, `'my-function`, so loading it again doesn't add them twice.
+- A library in `:depends-on` has to be installed already. Seance doesn't download any.
+- Keep the files next to the `.asd` file. `find-function` takes `src/draw.lisp` for Seance's own.
+
+A plugin can do anything `init.lisp` can, so read one before you load it.
 
 ## Where things are
 
@@ -128,7 +165,7 @@ on the ones above it.
 | `keys.lisp` | From a key press to a command, or to bytes for the shell |
 | `mouse.lisp` | Selecting, the wheel, and mouse reporting to programs |
 | `commands.lisp` | Everyday commands: copy, paste, text size, scroll, clear, Cmd-X |
-| `develop.lisp` | Commands for changing Seance: Cmd-E, find source, load init, restore, the Sly server |
+| `develop.lisp` | Commands for changing Seance: Cmd-E, find source, load init, restore, plugins, the Sly server |
 | `bindings.lisp` | The default keys, all in one place |
 | `main.lisp` | `start`, the frame loop, the window's size and title, screenshots |
 | `app.lisp` | Starting inside `Seance.app` |
