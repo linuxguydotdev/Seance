@@ -89,14 +89,17 @@
 (defun draw-dividers ()
   "Draw the lines between panes."
   (loop for (nil nil x y width height) in (dividers (tab-root *tab*))
-        do (draw-rectangle x y width height (mix *background* *foreground* 0.3))))
+        do (draw-rectangle x y width height
+                           (or *divider-color* (mix *background* *foreground* 0.3)))))
 
 (defun cell-colors (cell)
   "The colors to draw CELL with, as two values. The background is NIL if it's
 the window's own."
-  (let ((foreground (or (cell-foreground cell) *foreground*))
-        (background (cell-background cell))
-        (flags (cell-flags cell)))
+  (let* ((flags (cell-flags cell))
+         (foreground (or (cell-foreground cell)
+                         (and (logtest flags vt:+style-bold+) *bold-color*)
+                         *foreground*))
+         (background (cell-background cell)))
     (when (logtest flags vt:+style-inverse+)
       (rotatef foreground background)
       (unless foreground (setf foreground *background*)))
@@ -128,9 +131,11 @@ the window's own."
         (cursor (and (selected-pane-p) (terminal-cursor *terminal*))))
     (unless (or (logtest flags vt:+style-invisible+)
                 (and (zerop flags) (or (string= text "") (string= text " "))))
-      (let ((color (if (and (eql column (first cursor)) (eql row (second cursor)))
-                       *background*     ; on top of the cursor block
-                       (cell-colors cell)))
+      (let ((color (cond ((and (eql column (first cursor)) (eql row (second cursor)))
+                          (or *cursor-text-color* *background*)) ; on the cursor block
+                         ((and *selection-text-color* (cell-selected-p column row))
+                          *selection-text-color*)
+                         (t (cell-colors cell))))
             (x (column-x column))
             (y (row-y row)))
         (loop for character across text

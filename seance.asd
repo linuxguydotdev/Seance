@@ -9,8 +9,8 @@
                (:file "raylib")       ; window, GPU and input: calls into C
                (:file "pty")          ; the shell on the other end
                (:file "core")         ; commands, keymaps, hooks, advice, messages, errors
+               (:file "theme")        ; colors and themes
                (:file "terminal")     ; a shell and its screen, through libghostty-vt
-               (:file "theme")        ; colors
                (:file "fonts")        ; characters to pictures
                (:file "panes")        ; dividing the window: panes, splits and tabs
                (:file "draw")         ; the window

@@ -164,6 +164,43 @@ until you pick a restart.
 Commands are safe to call from Emacs. Wrap anything else that touches the terminal
 from there in `(with-lock ...)`, because libghostty-vt isn't thread-safe.
 
+## Themes
+
+Seance comes with `:night`, `:paper`, `:forest` and `:plum`. Cmd-Shift-T goes through
+them, and `(use-theme :forest)` in `init.lisp` chooses one. To make your own, put this
+above that line:
+
+```lisp
+(define-theme :mine
+  :background "#101418" :foreground "#d8dee4" :cursor "#ffb052"
+  :black "#1c2228" :red "#e06c75" :green "#98c379" :yellow "#e5c07b"
+  :blue "#61afef" :magenta "#c678dd" :cyan "#56b6c2" :white "#abb2bf"
+  :bright-black "#5c6370" :bright-red "#ff8a93")
+```
+
+A color is `"#rrggbb"` or `(r g b)`. All of them are optional:
+
+| Color | For | If you leave it out |
+|---|---|---|
+| `:background`, `:foreground` | The window, and text without a color | Night's |
+| `:cursor`, `:cursor-text` | The cursor, and the character under it | The foreground, the background |
+| `:bold` | Bold text without a color | Like other text |
+| `:selection`, `:selection-text` | Behind selected text, and the text | A mix, the text's own colors |
+| `:black` to `:white`, `:bright-black` to `:bright-white` | The 16 ANSI colors, in the order black, red, green, yellow, blue, magenta, cyan, white | libghostty-vt's |
+| `:palette` | Any of the 256 colors by number: `(208 "#ff8800" 236 "#1c2228")` | libghostty-vt's |
+| `:bar-background`, `:bar-foreground` | The bottom bar and the tab bar | A mix of background and foreground |
+| `:divider` | The lines between panes | The same |
+
+To change one color of a theme, put it in front of the others:
+
+```lisp
+(apply 'define-theme :my-forest :red "#ff5544" (theme-colors :forest))
+```
+
+Evaluating `define-theme` for the current theme shows it at once, so you can try colors
+from Emacs. The variables a theme sets, such as `*cursor-color*` and `*palette*`, can
+be changed on their own too.
+
 ## Plugins
 
 A plugin is Lisp that you load by name from `init.lisp`:
@@ -212,8 +249,8 @@ on the ones above it.
 | `raylib.lisp` | The C functions for the window, GPU and input. All start with `rl-`. |
 | `pty.lisp` | Starting a shell, reading from it and writing to it |
 | `core.lisp` | What everything's built with: `defcommand`, keymaps, hooks, `advise`, `message`, errors, the lock |
+| `theme.lisp` | Colors and themes: `define-theme`, `use-theme` |
 | `terminal.lisp` | A shell and its screen, through libghostty-vt: text, cursor, selection, scrolling |
-| `theme.lisp` | Colors and themes |
 | `fonts.lisp` | Font settings, and turning characters into pictures |
 | `panes.lisp` | Dividing the window: panes, splits and tabs, their sizes, and the pane commands |
 | `draw.lisp` | Drawing the window: `draw-frame`, `draw-text`, `draw-cursor` |
@@ -250,4 +287,5 @@ current pane always shows `*terminal*`.
 ## Not there yet
 
 Color emoji, ligatures, italics, the bell, images, searching the
-scrollback, and changing the 16 ANSI colors.
+scrollback, and programs changing the default text, background or cursor color
+(OSC 10, 11 and 12).

@@ -42,6 +42,8 @@
            :documentation "(column row), or NIL when it's hidden.")
    (selection :initform nil :accessor terminal-selection
               :documentation "NIL, or ((row column) (row column)): where the drag began and ended.")
+   (colors :initform nil :accessor terminal-colors
+           :documentation "The colors libghostty-vt was last given for it.")
    (stale :initform t :accessor terminal-stale
           :documentation "True when the screen changed since it was last copied."))
   (:documentation "One shell and its screen."))
@@ -92,6 +94,7 @@ there's no shell, only the text you give to FEED-TERMINAL."
     (vt:set-scrollback (terminal-handle terminal) :lines *scrollback-lines*)
     (vt:terminal-set-write-pty (terminal-handle terminal) (cffi:callback write-pty-callback))
     (make-screen terminal)
+    (let ((*terminal* terminal)) (update-colors))
     (setf *terminals* (append *terminals* (list terminal))
           *terminal* terminal)))
 
@@ -130,6 +133,29 @@ there's no shell, only the text you give to FEED-TERMINAL."
     (resize-shell (terminal-shell *terminal*) columns lines
                   (* columns cell-width) (* lines cell-height)))
   (make-screen *terminal*))
+
+(defun set-library-colors (option colors)
+  "Give libghostty-vt a list of COLORS for the current terminal. OPTION is the number
+of a GHOSTTY_TERMINAL_OPT_COLOR in its terminal.h, as the binding only names two."
+  (cffi:with-foreign-object (bytes :uint8 (* 3 (length colors)))
+    (loop for byte in (apply #'append colors)
+          for i from 0
+          do (setf (cffi:mem-aref bytes :uint8 i) byte))
+    (vt::terminal-set-pointer (terminal-handle *terminal*) option bytes)))
+
+(defun update-colors ()
+  "Tell the current terminal about the theme's colors if they changed. It looks up
+the ones that programs choose by number, and answers programs that ask for them."
+  (let ((colors (list* *foreground* *background* *cursor-color* (coerce *palette* 'list))))
+    (unless (equal colors (terminal-colors *terminal*))
+      ;; First, so that a color that's wrong is reported once and not on every frame.
+      (setf (terminal-colors *terminal*) colors
+            (terminal-stale *terminal*) t)
+      (reporting-errors ("Colors")
+        (set-library-colors 12 (list *foreground*))
+        (set-library-colors 13 (list *background*))
+        (set-library-colors 14 (list *cursor-color*))
+        (set-library-colors 15 (coerce *palette* 'list))))))
 
 (defun feed-terminal (bytes)
   "Show BYTES as if the shell had printed them."
@@ -242,6 +268,13 @@ the shells, so the window stays responsive. Return :EOF if the shell has exited.
           collect (list row
                         (if (= row row-a) column-a 0)
                         (if (= row row-b) (min columns (1+ column-b)) columns)))))
+
+(defun cell-selected-p (column row)
+  (when (terminal-selection *terminal*)
+    (flet ((place (row column) (+ column (* row (terminal-columns *terminal*)))))
+      (destructuring-bind (from to) (terminal-selection *terminal*)
+        (let ((from (apply #'place from)) (to (apply #'place to)))
+          (<= (min from to) (place row column) (max from to)))))))
 
 (defun selected-text ()
   "The text that's selected, or NIL."

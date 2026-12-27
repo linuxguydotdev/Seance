@@ -102,4 +102,5 @@ OPTIONS are the other slots of a MINIBUFFER: :candidates, :describe, :history."
                                  *selection-color*
                                  (mix *bar-background* *background* 0.4)))
              (draw-text (funcall (minibuffer-describe *minibuffer*) choice)
-                        *padding* y *bar-foreground*))))
+                        *padding* y (or (and (= i selected) *selection-text-color*)
+                                        *bar-foreground*)))))

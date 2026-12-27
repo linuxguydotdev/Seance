@@ -67,6 +67,7 @@ menu item stays: Hide Seance still works from the menu."
   (unwind-protect
        (with-lock
          (reporting-errors ("Input") (read-keyboard) (read-mouse))
+         (dolist (*terminal* *terminals*) (update-colors))
          (serve-shells)
          (reporting-errors ("Panes") (show-current-terminal))
          (reporting-errors ("Font") (update-font))

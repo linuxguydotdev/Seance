@@ -10,7 +10,7 @@
 ;;; Settings
 
 (setf *font-size* 20)
-(use-theme :forest)                      ; :night :paper :forest :plum
+(use-theme :forest)                      ; :night :paper :forest :plum, or your own
 
 ;;; A command of your own: find the last web address on screen and open it.
 
@@ -35,6 +35,14 @@
 (define-key *global-map* "s-j l" 'list-files)
 
 ;;; Things to try. Remove the #| and |# around one, then press Cmd-R.
+
+#|
+;; A theme of your own. The README lists every color it can set.
+(define-theme :dusk
+  :background "#1a1b26" :foreground "#c8d0f0" :cursor "#ff9e64"
+  :red "#f7768e" :green "#9ece6a" :yellow "#e0af68" :blue "#7aa2f7")
+(use-theme :dusk)
+|#
 
 #|
 ;; Replace a function of the terminal: a clock in the bottom bar.

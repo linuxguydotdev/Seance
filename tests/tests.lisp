@@ -198,6 +198,64 @@
              always (progn (call-command command)
                            (and *help* (progn (handle-key "q" :text "q") (null *help*))))))
 
+;;; Themes
+
+(flet ((show (text)
+         (feed-terminal (sb-ext:string-to-octets
+                         (substitute #\Escape #\^ text) :external-format :utf-8))
+         (update-screen))
+       (top-cells () (coerce (aref (terminal-screen *terminal*) 0) 'list)))
+  (check "every theme that comes with Seance sets the 16 ANSI colors, and can be used"
+         (loop for (name . colors) in *themes*
+               always (and (null (set-difference *ansi-colors* colors)) (use-theme name))))
+  (define-theme :test :background "#010203" :foreground '(4 5 6) :cursor "#070809"
+    :red "#FF0102" :bright-white "#fafbfc" :bold "#101112" :palette '(208 "#0a0b0c"))
+  (use-theme :test)
+  (show "^[2J^[H^[31ma^[97mb^[38;5;208mc^[38;5;21md^[48;5;1me^[0;1mf^[31mg^[0m")
+  (update-colors)
+  (update-screen)
+  (check "what's on screen gets a new theme's colors"
+         (equal '((255 1 2) (250 251 252) (10 11 12) (0 0 255) (0 0 255) (16 17 18) (255 1 2))
+                (mapcar #'cell-colors (subseq (top-cells) 0 7))))
+  (check "backgrounds too"
+         (equal '(255 1 2) (nth-value 1 (cell-colors (fifth (top-cells))))))
+  (define-theme :test :background "#010203" :red "#030201")
+  (update-colors)
+  (update-screen)
+  (check "redefining the current theme shows at once, and forgets its other colors"
+         (and (equal '(3 2 1) (cell-foreground (first (top-cells))))
+              (null *bold-color*) (equal *foreground* *cursor-color*)))
+  (setf (aref *palette* 1) '(9 9 9))
+  (update-colors)
+  (update-screen)
+  (check "one color can be changed on its own"
+         (equal '(9 9 9) (cell-foreground (first (top-cells)))))
+  (check "programs that ask are told the colors"
+         (search "rgb:0101/0202/0303"
+                 (map 'string #'code-char
+                      (sent-by (show (format nil "^]11;?~A" (code-char 7)))))))
+  (let ((current *background*))
+    (check "a theme with a mistake is refused, and changes nothing"
+           (and (loop for colors in '((:red "red") (:read "#ff0000") (:blue (1 2 256))
+                                      (:palette (256 "#ff0000")))
+                      always (handler-case (progn (apply 'define-theme :test colors) nil)
+                               (error () t)))
+                (eq current *background*)
+                (equal "#030201" (getf (theme-colors :test) :red)))))
+  (apply 'define-theme :test-child :red "#ff5544" (theme-colors :forest))
+  (use-theme :test-child)
+  (check "a theme can be another one with one color changed"
+         (and (equal '(255 85 68) (aref *palette* 1)) (equal '(16 30 24) *background*)))
+  (setf (terminal-selection *terminal*) '((1 2) (0 5)))
+  (check "cells know if they're selected"
+         (and (not (cell-selected-p 4 0)) (cell-selected-p 5 0) (cell-selected-p 0 1)
+              (cell-selected-p 2 1) (not (cell-selected-p 3 1))))
+  (setf (terminal-selection *terminal*) nil
+        *themes* (remove-if (lambda (theme) (member (first theme) '(:test :test-child)))
+                            *themes*))
+  (use-theme :night)
+  (update-colors))
+
 ;;; Several terminals
 
 (let ((first *terminal*)
