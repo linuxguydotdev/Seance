@@ -2,12 +2,12 @@
 
 (in-package :seance)
 
-(defvar *foreground* '(230 230 230))
-(defvar *background* '(18 18 24))
-(defvar *cursor-color* '(255 176 82))
-(defvar *selection-color* '(70 90 140))
-(defvar *bar-foreground* '(200 200 210))
-(defvar *bar-background* '(44 44 58))
+(defvar *foreground* '(230 230 230) "Color of text that has none of its own.")
+(defvar *background* '(18 18 24) "Color of the window.")
+(defvar *cursor-color* '(255 176 82) "Color of the cursor, and of headings in help.")
+(defvar *selection-color* '(70 90 140) "Color behind selected text and the chosen line.")
+(defvar *bar-foreground* '(200 200 210) "Color of text in the bottom bar.")
+(defvar *bar-background* '(44 44 58) "Color of the bottom bar.")
 
 (defun mix (color other amount)
   "A color AMOUNT (0 to 1) of the way from COLOR to OTHER."
@@ -20,9 +20,10 @@
     (:plum   :background (36 20 44)    :foreground (238 220 240) :cursor (255 120 190)))
   "Each theme is a name followed by its colors.")
 
-(defvar *theme* :night)
+(defvar *theme* :night "The name of the current theme. Change it with USE-THEME.")
 
 (defun use-theme (name)
+  "Set the colors to the theme called NAME, one of *THEMES*."
   (destructuring-bind (&key background foreground cursor)
       (rest (or (assoc name *themes*) (error "No theme named ~S" name)))
     (setf *theme* name

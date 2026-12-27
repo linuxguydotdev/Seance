@@ -123,18 +123,25 @@ character that macOS puts on it.")
   (setf *last-activity* (now))
   (if *minibuffer*
       (minibuffer-key key (unless (intersection modifiers '(:control :meta :super)) text))
-      (let ((binding (lookup-key (or *pending-keymap* *global-map*) key))
+      (let ((binding (or (and *help* (null *pending-keymap*) (lookup-key *help-map* key))
+                         (lookup-key (or *pending-keymap* *global-map*) key)))
             (keys (string-left-trim " " (concatenate 'string *pending-keys* " " key)))
             (pending *pending-keymap*))
         (setf *pending-keymap* nil *pending-keys* "")
+        (when pending (clear-message))  ; the one about the first key
         (cond ((hash-table-p binding)
                (setf *pending-keymap* binding *pending-keys* keys)
                (message "~A-" keys))
               (*read-key-function*
                (funcall (shiftf *read-key-function* nil) keys binding))
-              (binding (let ((*this-key* keys)) (call-command binding)))
+              (binding
+               ;; Don't let a command act on a terminal that help is covering.
+               (unless (or (member binding *help-commands*) (where-is binding *help-map*))
+                 (setf *help* nil))
+               (let ((*this-key* keys)) (call-command binding)))
               ((or pending (member :super modifiers))
                (message "~A isn't bound to anything" keys))
+              (*help* (message "Close help with q to type in the terminal"))
               (t (send-key key :code code :modifiers modifiers :action action :text text))))))
 
 (defvar *key-encoder* nil)

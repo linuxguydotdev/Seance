@@ -73,6 +73,52 @@
             (progn (unadvise 'command-summary 'test)
                    (string= "A test." (command-summary 'test-command)))))
 
+;;; Looking up help. What a person or a plugin defines is found like the rest.
+
+(defvar *test-setting* '(1 2) "A setting for the tests.")
+(defvar *test-undocumented* nil)
+(defun test-helper (one &optional two) "Help the tests." (list one two))
+(defmacro test-macro (&body body) `(progn ,@body))
+(defclass test-thing () ((part :accessor test-thing-part :documentation "Which part.")))
+
+(check "help finds names by kind"
+       (and (equal '(:command) (help-kinds 'test-command))
+            (equal '(:function) (help-kinds 'test-helper))
+            (equal '(:macro) (help-kinds 'test-macro))
+            (equal '(:variable) (help-kinds '*test-setting*))
+            (equal '(:type) (help-kinds 'test-thing))
+            (null (help-kinds 'nothing-has-this-name))))
+(check "help lists new definitions, and only of the kinds asked for"
+       (and (equal '(*test-setting*) (matching-help "setting test" :kinds '(:variable)))
+            (null (matching-help "test-setting" :kinds '(:function)))))
+(check "an exact name comes first" (eq 'copy (first (matching-help "copy"))))
+(check "search-help looks in the documentation"
+       (and (null (matching-help "help the tests"))
+            (equal '(test-helper) (matching-help "help the tests" :documentation t))))
+(check "help covers libghostty-vt and Common Lisp too"
+       (and (member 'vt:cell-text (matching-help "cell-text")) (matching-help "mapcar")))
+(check "help shows how to call a function, and its documentation"
+       (let ((text (help-text 'test-helper)))
+         (and (search "(test-helper one &optional two)" text) (search "Help the tests." text))))
+(check "help shows a variable's value now"
+       (let ((*test-setting* '(3 4))) (search "Value: (3 4)" (help-text '*test-setting*))))
+(check "help says so when there's no documentation"
+       (search "no documentation" (help-text '*test-undocumented*)))
+(check "help shows keys" (search "Keys: s-c" (help-text 'copy)))
+(check "help shows an accessor's slot documentation"
+       (search "Which part." (help-text 'test-thing-part)))
+(check "help says where things are defined"
+       (and (search "src/fonts.lisp" (help-text '*font-size*))
+            (search "src/terminal.lisp" (help-text 'terminal-cursor))
+            (search "src/terminal.lisp" (help-text 'terminal))
+            (search "src/commands.lisp" (help-text 'copy))))
+(check "help can be written for every name"
+       (every (lambda (symbol) (plusp (length (help-text symbol)))) (help-symbols)))
+(check "long lines wrap at spaces and stay indented"
+       (equal '("  one two" "  three") (wrap-line "  one two three" 9)))
+(check "a word that's too long for the line is cut"
+       (equal '("  abcdefg" "  hij") (wrap-line "  abcdefghij" 9)))
+
 ;;; A terminal
 
 (setf *shell* "/bin/sh" *shell-directory* "/tmp")
@@ -124,6 +170,33 @@
                     do (handle-key (string character) :text (string character)))
               (handle-key "RET")
               (string= "3" (first *messages*))))
+
+;;; Reading help
+
+(check "Cmd-H F asks for a function and shows it"
+       (progn (handle-key "s-h" :modifiers '(:super))
+              (handle-key "f" :text "f")
+              (loop for character across "test-helper"
+                    do (handle-key (string character) :text (string character)))
+              (handle-key "RET")
+              (and *help* (eq 'test-helper (help-page-symbol *help*))
+                   (null (current-message)))))  ; so the bar says how to close it
+(check "typing doesn't reach the shell while help covers it"
+       (and (null (sent-by (handle-key "x" :code 88 :text "x"))) *help*))
+(check "Cmd-H K shows the next key's command, also from help"
+       (progn (handle-key "s-h" :modifiers '(:super))
+              (handle-key "k" :text "k")
+              (handle-key "s-c" :modifiers '(:super))
+              (eq 'help-copy (help-page-symbol *help*))))
+(check "a command for the terminal closes help first"
+       (progn (define-key *global-map* "s-<f12>" 'test-command)
+              (handle-key "s-<f12>" :modifiers '(:super))
+              (define-key *global-map* "s-<f12>" nil)
+              (null *help*)))
+(check "the other help pages open, and Q closes them"
+       (loop for command in '(help-for-help view-messages)
+             always (progn (call-command command)
+                           (and *help* (progn (handle-key "q" :text "q") (null *help*))))))
 
 ;;; Several terminals
 
@@ -264,6 +337,25 @@
              (and (run-shells-until (lambda () (null (rest *tabs*))))
                   (eq second *terminal*) (eq *pane* (tab-pane *tab*)))))
 
+    (run 'split-down)
+    (let ((fifth *terminal*) (pane *pane*))
+      (handle-key "s-h" :modifiers '(:super))
+      (handle-key "?" :text "?")
+      (check "help can be opened from a pane"
+             (and *help* (= 29 (help-rows)) (search "help-top" (help-page-text *help*))))
+      (handle-mouse 10 10 '(:left) 0)
+      (handle-mouse 10 10 '() -1)
+      (check "the mouse scrolls help, and can't click what's under it"
+             (and (eq pane *pane*) (plusp (help-page-scroll *help*))))
+      (handle-key "s-w" :modifiers '(:super))
+      (check "Cmd-W closes help, not the shell under it"
+             (and (null *help*) (null *minibuffer*) (member fifth *terminals*)))
+      (handle-key "s-h" :modifiers '(:super))
+      (handle-key "?" :text "?")
+      (handle-key "s-[" :modifiers '(:super))
+      (check "a pane key closes help and goes to the pane"
+             (and (null *help*) (not (eq pane *pane*))))
+      (close-terminal fifth))
     (run 'only-pane)
     (check "only-pane closes the others and keeps their shells"
            (and (equal (list *pane*) (tab-panes)) (= 3 (length *terminals*))))
@@ -315,9 +407,16 @@
     (advise 'config-directory 'test (lambda (original) (declare (ignore original)) folder))
     (unwind-protect
          (progn
-           (put "plugins/test-one.lisp" "(defun test-one () 1)")
+           (put "plugins/test-one.lisp" "(defun test-one () \"From a plugin.\" 1)
+                                         (defvar *test-one-setting* 5 \"Its setting.\")")
            (check "a plugin can be one file"
                   (and (eq :test-one (use-plugin :test-one)) (eql 1 (value "TEST-ONE"))))
+           (check "help picks up what a plugin defines, and its file"
+                  (let ((names (matching-help "test-one")))
+                    (and (= 2 (length names))
+                         (every (lambda (name)
+                                  (search "plugins/test-one.lisp" (help-text name)))
+                                names))))
            (put "plugins/test-many/test-many.asd"
                 "(asdf:defsystem \"test-many\" :serial t
                    :components ((:file \"first\") (:file \"second\")))")

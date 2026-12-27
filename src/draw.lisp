@@ -26,6 +26,7 @@
     (rl-end)))
 
 (defun draw-rectangle (x y width height color &optional (alpha 255))
+  "Fill a rectangle with its top left corner at X, Y. ALPHA 0 is clear, 255 is solid."
   (quad x y width height 1 1 1 1 color alpha))
 
 (defun draw-character (character x y color &key bold (alpha 255))
@@ -62,12 +63,14 @@
 ;;; The frame
 
 (defun draw-frame ()
+  "Draw the whole window: the terminal, or help if it's open, and the bottom bar."
   (draw-rectangle 0 0 (window-width) (window-height) *background*)
-  (dolist (pane (tab-panes))
-    (let ((*pane* pane) (*terminal* (pane-terminal pane)))
-      (draw-pane)))
-  (draw-dividers)
-  (draw-tab-bar)
+  (cond (*help* (let ((*pane* nil)) (draw-help))) ; it covers every pane, and the tabs
+        (t (dolist (pane (tab-panes))
+             (let ((*pane* pane) (*terminal* (pane-terminal pane)))
+               (draw-pane)))
+           (draw-dividers)
+           (draw-tab-bar)))
   (draw-bar))
 
 (defvar *other-pane-fade* 70

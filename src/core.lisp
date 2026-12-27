@@ -8,7 +8,8 @@
 ;;; runs on another thread. The frame loop holds this lock while it works and
 ;;; lets go between frames. Commands take it for you.
 
-(defvar *lock* (sb-thread:make-mutex :name "terminal"))
+(defvar *lock* (sb-thread:make-mutex :name "terminal")
+  "Held by whoever is using a terminal. Take it with WITH-LOCK.")
 
 (defmacro with-lock (&body body)
   "Run BODY while the frame loop is between frames."
@@ -21,7 +22,9 @@
 (defvar *message-time* 0)
 (defvar *message-seconds* 6 "How long a message covers the mode line.")
 
-(defun now () (/ (get-internal-real-time) (float internal-time-units-per-second 1d0)))
+(defun now ()
+  "Seconds since some moment in the past, for measuring time."
+  (/ (get-internal-real-time) (float internal-time-units-per-second 1d0)))
 
 (defun message (control &rest arguments)
   "Show a line in the bottom bar. Arguments are the same as FORMAT's."
@@ -34,7 +37,12 @@
   (when (and *messages* (< (- (now) *message-time*) *message-seconds*))
     (first *messages*)))
 
+(defun clear-message ()
+  "Take the message out of the bottom bar. It stays in *MESSAGES*."
+  (setf *message-time* (- (now) *message-seconds*)))
+
 (defvar *minibuffer* nil "The prompt that's open in the bottom bar, or NIL.")
+(defvar *help* nil "The help that covers the terminal, or NIL. See help.lisp.")
 
 ;;; ---------------------------------------------------------------------------
 ;;; Errors
@@ -96,6 +104,7 @@ arguments from a key, so make any arguments optional."
 (defvar *this-key* nil "The keys that ran it, such as \"s-1\", or NIL if it wasn't run from a key.")
 
 (defun call-command (name)
+  "Run the command NAME the way a key does. An error is reported in the bottom bar."
   (let ((*this-command* name))
     (reporting-errors ((string-downcase name))
       (funcall name)))
@@ -113,18 +122,25 @@ arguments from a key, so make any arguments optional."
 ;;; RET TAB ESC SPC DEL <up> <down> <left> <right> <prior> <next> <home> <end>
 ;;; <deletechar> <f1>..<f12>, and take S- for shift.
 
-(defun make-keymap () (make-hash-table :test 'equal))
+(defun make-keymap ()
+  "A new, empty keymap for DEFINE-KEY."
+  (make-hash-table :test 'equal))
 
 (defvar *global-map* (make-keymap)
   "Keys the terminal handles itself. Any other key goes to the shell.")
 
 (defun split-words (string)
+  "The parts of STRING between spaces, as a list."
   (loop with start = 0
         for end = (position #\Space string :start start)
         for word = (subseq string start end)
         unless (string= word "") collect word
         while end
         do (setf start (1+ end))))
+
+(defun contains-words-p (words text)
+  "True if every one of WORDS is somewhere in TEXT, in either case."
+  (every (lambda (word) (search word text :test #'char-equal)) words))
 
 (defun canonical-key (key)
   "KEY with its modifiers in the order C- M- S- s-, so that spellings compare equal."
@@ -148,7 +164,9 @@ arguments from a key, so make any arguments optional."
                  (t (remhash key keymap))))
   command)
 
-(defun lookup-key (keymap key) (values (gethash key keymap)))
+(defun lookup-key (keymap key)
+  "What KEY does in KEYMAP: a command, another keymap if more keys follow, or NIL."
+  (values (gethash key keymap)))
 
 (defun where-is (command &optional (keymap *global-map*) (prefix ""))
   "The first key sequence that runs COMMAND, or NIL."
@@ -175,6 +193,7 @@ arguments from a key, so make any arguments optional."
   `(with-lock (pushnew ,function ,hook)))
 
 (defmacro remove-hook (hook function)
+  "Take FUNCTION out of HOOK: (remove-hook *frame-hook* 'my-function)."
   `(with-lock (setf ,hook (remove ,function ,hook))))
 
 (defmacro run-hook (hook &rest arguments)
@@ -200,6 +219,7 @@ UNADVISE it."
     name))
 
 (defun unadvise (name label)
+  "Take the advice called LABEL off the function NAME."
   (with-lock
     (sb-int:unencapsulate name label)
     name))

@@ -2,7 +2,7 @@
 
 (in-package :seance)
 
-(defvar *frames-per-second* 60)
+(defvar *frames-per-second* 60 "How often to draw while something is happening.")
 (defvar *idle-frames-per-second* 30 "Used after two seconds without keys or output.")
 
 (defun start ()
@@ -20,6 +20,7 @@
     (rl-set-config-flags (logior #x4 #x40 #x2000)) ; resizable, vsync, high DPI
     (rl-init-window 900 600 "Seance")
     (rl-set-exit-key 0)                 ; Escape belongs to the shell
+    (reporting-errors ("Menu") (free-menu-key "h"))
     (unwind-protect
          (progn
            (with-lock
@@ -35,6 +36,30 @@
                  do (frame)))
       (mapc #'close-terminal *terminals*)
       (rl-close-window))))
+
+(defun free-menu-key (letter)
+  "Keep the menu bar from taking Cmd-LETTER, so it arrives here as a key press. The
+menu item stays: Hide Seance still works from the menu."
+  (macrolet ((send (type object selector &rest arguments)
+               ;; What [object selector: argument] does in Objective-C.
+               `(cffi:foreign-funcall
+                 "objc_msgSend" :pointer ,object
+                 :pointer (cffi:foreign-funcall "sel_registerName" :string ,selector :pointer)
+                 ,@arguments ,type)))
+    (flet ((class-named (name) (cffi:foreign-funcall "objc_getClass" :string name :pointer))
+           (items (menu)
+             ;; Sending to a null pointer returns 0, so an item without a menu is fine.
+             (loop for i below (send :long menu "numberOfItems")
+                   collect (send :pointer menu "itemAtIndex:" :long i))))
+      (let ((application (send :pointer (class-named "NSApplication") "sharedApplication"))
+            (nothing (send :pointer (class-named "NSString") "string")))
+        (dolist (menu (items (send :pointer application "mainMenu")))
+          (dolist (item (items (send :pointer menu "submenu")))
+            (when (and (string= letter (send :string (send :pointer item "keyEquivalent")
+                                             "UTF8String"))
+                       (= (ash 1 20)    ; Cmd and nothing else
+                          (send :unsigned-long item "keyEquivalentModifierMask")))
+              (send :void item "setKeyEquivalent:" :pointer nothing))))))))
 
 (defun frame ()
   "One turn of the loop: take input, update, draw."

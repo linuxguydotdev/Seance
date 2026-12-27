@@ -36,9 +36,8 @@
 one you used is first, and the current one is last."
   (let ((words (split-words text)))
     (remove-if-not (lambda (terminal)
-                     (let ((line (format nil "~A ~A" (terminal-name terminal)
-                                         (buffer-details terminal))))
-                       (every (lambda (word) (search word line :test #'char-equal)) words)))
+                     (contains-words-p words (format nil "~A ~A" (terminal-name terminal)
+                                                     (buffer-details terminal))))
                    (append (other-terminals) (list *terminal*)))))
 
 (defcommand switch-buffer ()

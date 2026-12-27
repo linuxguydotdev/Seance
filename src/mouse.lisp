@@ -32,17 +32,18 @@
   "The mouse goes through here on every frame. BUTTONS are the ones that are down."
   (let ((pressed (set-difference buttons *buttons*))
         (released (set-difference *buttons* buttons))
-        (divider (divider-at x y)))
+        (divider (unless *help* (divider-at x y))))
     (setf *buttons* buttons)
     ;; While a button is down, the mouse belongs to the pane where it went down.
     (when (or pressed (not (or buttons released)))
-      (setf *mouse-pane* (unless divider (pane-at x y))))
-    (when (member :left pressed)
+      (setf *mouse-pane* (unless (or divider *help*) (pane-at x y))))
+    (when (and (member :left pressed) (not *help*))
       (setf *dragged-divider* divider)
       (when (< y (tab-bar-height)) (click-tab-bar x)))
     (unless (member :left buttons) (setf *dragged-divider* nil))
     (show-mouse-cursor (or *dragged-divider* divider))
-    (cond (*dragged-divider*
+    (cond (*help* (turn-wheel wheel nil)) ; it covers the panes
+          (*dragged-divider*
            (destructuring-bind (split index &rest place) *dragged-divider*
              (declare (ignore place))
              (drag-divider split index x y)))
@@ -77,14 +78,19 @@
           ((and *drag-start* moved (member :left *buttons*))
            (setf (terminal-selection *terminal*) (list *drag-start* cell))))
     (unless (member :left *buttons*) (setf *drag-start* nil))
-    (incf *wheel-remainder* (* *scroll-speed* wheel))
-    (multiple-value-bind (rows remainder) (truncate *wheel-remainder*)
-      (setf *wheel-remainder* remainder)
-      (unless (zerop rows) (handle-wheel rows program-wants-it)))))
+    (turn-wheel wheel program-wants-it)))
+
+(defun turn-wheel (wheel program-wants-it)
+  "Add up the movement of the WHEEL, and scroll when it comes to whole rows."
+  (incf *wheel-remainder* (* *scroll-speed* wheel))
+  (multiple-value-bind (rows remainder) (truncate *wheel-remainder*)
+    (setf *wheel-remainder* remainder)
+    (unless (zerop rows) (handle-wheel rows program-wants-it))))
 
 (defun handle-wheel (rows program-wants-it)
   "ROWS is positive when scrolling up."
-  (cond (program-wants-it
+  (cond (*help* (scroll-help (- rows)))
+        (program-wants-it
          (loop repeat (abs rows) do (send-mouse :press (if (plusp rows) :four :five))))
         ((full-screen-program-p)        ; less and man scroll with the arrow keys
          (loop repeat (abs rows)
