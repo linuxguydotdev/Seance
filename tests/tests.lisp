@@ -211,6 +211,15 @@
     (type-and-submit "logs")
     (check "a renamed buffer is found by name"
            (and (eq second (buffer-named "logs")) (string= "logs" (terminal-label second))))
+    (run 'rename-buffer)
+    (type-and-submit "")
+    (check "an empty name undoes a rename"
+           (and (string= "sh<2>" (terminal-name second)) (null (buffer-named "logs"))
+                (string= "sh<2>" (terminal-label second))))
+    (run 'rename-buffer)
+    (type-and-submit "")
+    (check "and leaves a buffer that wasn't renamed alone"
+           (string= "sh<2>" (terminal-name second)))
     (run 'switch-buffer)
     (type-and-submit "sh<3>")
     (check "typing part of a name switches to it" (eq third *terminal*))

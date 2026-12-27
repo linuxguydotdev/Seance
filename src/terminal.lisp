@@ -24,6 +24,8 @@
           :documentation "NIL if the terminal only holds text that Lisp put there.")
    (name :initarg :name :accessor terminal-name
          :documentation "What the buffer is called. No two are the same.")
+   (first-name :initarg :first-name :accessor terminal-first-name
+               :documentation "What it was called at first, without a number.")
    (renamed :initform nil :accessor terminal-renamed
             :documentation "True once a person chose the name.")
    (last-used :initform 0 :accessor terminal-last-used
@@ -60,11 +62,12 @@
     (dotimes (i length) (setf (aref bytes i) (cffi:mem-aref data :uint8 i)))
     (send-bytes bytes)))
 
-(defun unique-terminal-name (name)
-  "NAME, or NAME<2> and so on if another terminal has it, like Emacs' buffer names."
+(defun unique-terminal-name (name &optional terminal)
+  "NAME, or NAME<2> and so on if a terminal other than TERMINAL has it, like Emacs'
+buffer names."
   (loop for number from 1
         for candidate = (if (= number 1) name (format nil "~A<~D>" name number))
-        unless (find candidate *terminals* :key #'terminal-name :test #'string=)
+        unless (find candidate (remove terminal *terminals*) :key #'terminal-name :test #'string=)
           return candidate))
 
 (defun terminal-label (&optional (terminal *terminal*))
@@ -79,6 +82,7 @@ program set, or the name it started with."
   "Start a shell in a new terminal and make it the current one. With :SHELL NIL
 there's no shell, only the text you give to FEED-TERMINAL."
   (let ((terminal (make-instance 'terminal :columns columns :lines lines
+                                           :first-name name
                                            :name (unique-terminal-name name))))
     (setf (terminal-shell terminal) (when shell (start-shell columns lines))
           (terminal-handle terminal) (vt:terminal-new columns lines)

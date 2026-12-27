@@ -80,11 +80,14 @@ one you used is first, and the current one is last."
         (close-terminal terminal))))
 
 (defcommand rename-buffer ()
-  "Give this buffer a name. An empty one goes back to the program's own title."
+  "Give this buffer a name. An empty one undoes that."
   (let ((terminal *terminal*))
     (ask (format nil "Name for ~A: " (terminal-name terminal))
          (lambda (name)
-           (cond ((string= name "") (setf (terminal-renamed terminal) nil))
+           (cond ((string= name "")
+                  (setf (terminal-name terminal)
+                        (unique-terminal-name (terminal-first-name terminal) terminal)
+                        (terminal-renamed terminal) nil))
                  ((not (member (buffer-named name) (list nil terminal)))
                   (error "There's already a buffer called ~A" name))
                  (t (setf (terminal-name terminal) name
