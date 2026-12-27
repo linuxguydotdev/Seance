@@ -10,8 +10,10 @@
              ("s-<up>" scroll-up) ("s-<down>" scroll-down) ("s-<end>" scroll-to-bottom)
              ("s-," edit-init) ("s-r" reload-init)
              ;; buffers
-             ("s-n" new-buffer) ("s-b" switch-buffer) ("s-w" kill-buffer)
+             ("s-b" switch-buffer) ("s-w" kill-buffer)
              ("s-<left>" previous-buffer) ("s-<right>" next-buffer)
+             ;; windows
+             ("s-n" new-window)
              ;; panes
              ("s-d" split-right) ("s-D" split-down) ("s-W" close-pane)
              ("S-s-RET" only-pane) ("s-]" next-pane) ("s-[" previous-pane)
