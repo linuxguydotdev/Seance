@@ -201,6 +201,14 @@ Evaluating `define-theme` for the current theme shows it at once, so you can try
 from Emacs. The variables a theme sets, such as `*cursor-color*` and `*palette*`, can
 be changed on their own too.
 
+Programs can change colors as well, with the usual escape codes (OSC 4, 10, 11 and 12).
+That affects only their own buffer, and lasts until they reset it, also when you change
+the theme. If one leaves its colors behind, this brings back the theme's:
+
+```sh
+printf '\e]104\a\e]110\a\e]111\a\e]112\a'
+```
+
 ## Plugins
 
 A plugin is Lisp that you load by name from `init.lisp`:
@@ -286,6 +294,5 @@ current pane always shows `*terminal*`.
 
 ## Not there yet
 
-Color emoji, ligatures, italics, the bell, images, searching the
-scrollback, and programs changing the default text, background or cursor color
-(OSC 10, 11 and 12).
+Color emoji, ligatures, italics, the bell, images, and searching the
+scrollback.

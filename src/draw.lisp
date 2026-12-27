@@ -77,14 +77,19 @@
   "How much to fade the panes you aren't typing in, from 0 (not at all) to 255.")
 
 (defun draw-pane ()
-  "Draw *TERMINAL* in *PANE*."
-  (draw-backgrounds)
-  (draw-selection)
-  (draw-cursor)
-  (draw-cells)
-  (unless (selected-pane-p)
-    (draw-rectangle (area-x *pane*) (area-y *pane*) (area-width *pane*) (area-height *pane*)
-                    *background* *other-pane-fade*)))
+  "Draw *TERMINAL* in *PANE*, in the colors its program set and otherwise the theme's."
+  (let ((*foreground* (or (terminal-foreground *terminal*) *foreground*))
+        (*background* (or (terminal-background *terminal*) *background*))
+        (*cursor-color* (or (terminal-cursor-color *terminal*) *cursor-color*)))
+    (flet ((cover (alpha)
+             (draw-rectangle (area-x *pane*) (area-y *pane*)
+                             (area-width *pane*) (area-height *pane*) *background* alpha)))
+      (when (terminal-background *terminal*) (cover 255))
+      (draw-backgrounds)
+      (draw-selection)
+      (draw-cursor)
+      (draw-cells)
+      (unless (selected-pane-p) (cover *other-pane-fade*)))))
 
 (defun draw-dividers ()
   "Draw the lines between panes."

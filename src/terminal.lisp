@@ -44,6 +44,12 @@
               :documentation "NIL, or ((row column) (row column)): where the drag began and ended.")
    (colors :initform nil :accessor terminal-colors
            :documentation "The colors libghostty-vt was last given for it.")
+   (foreground :initform nil :accessor terminal-foreground
+               :documentation "The text color its program set, or NIL for the theme's.")
+   (background :initform nil :accessor terminal-background
+               :documentation "The background its program set, or NIL for the theme's.")
+   (cursor-color :initform nil :accessor terminal-cursor-color
+                 :documentation "The cursor color its program set, or NIL for the theme's.")
    (stale :initform t :accessor terminal-stale
           :documentation "True when the screen changed since it was last copied."))
   (:documentation "One shell and its screen."))
@@ -157,6 +163,23 @@ the ones that programs choose by number, and answers programs that ask for them.
         (set-library-colors 14 (list *cursor-color*))
         (set-library-colors 15 (coerce *palette* 'list))))))
 
+(defun update-program-colors ()
+  "Note which colors the program in the current terminal set for itself, with the
+escape codes OSC 10, 11 and 12. The library has them, or else the theme's."
+  (let ((state (terminal-render-state *terminal*)))
+    (destructuring-bind (foreground background cursor &rest palette)
+        (terminal-colors *terminal*)
+      (declare (ignore palette))
+      (flet ((unless-theme (color theme-color)
+               (unless (equal color theme-color) color)))
+        (setf (terminal-foreground *terminal*)
+              (unless-theme (vt:render-foreground state) foreground)
+              (terminal-background *terminal*)
+              (unless-theme (vt:render-background state) background)
+              ;; 7 is GHOSTTY_RENDER_STATE_DATA_COLOR_CURSOR, which the binding leaves out.
+              (terminal-cursor-color *terminal*)
+              (unless-theme (vt::render-color state 7) cursor))))))
+
 (defun feed-terminal (bytes)
   "Show BYTES as if the shell had printed them."
   (vt:terminal-write (terminal-handle *terminal*) bytes)
@@ -194,6 +217,7 @@ the shells, so the window stays responsive. Return :EOF if the shell has exited.
           (cells (terminal-row-cells *terminal*))
           (screen (terminal-screen *terminal*)))
       (vt:render-state-update state (terminal-handle *terminal*))
+      (update-program-colors)
       (vt:row-iterator-load state rows)
       (loop for y = (vt:row-next-dirty rows)
             while y

@@ -234,6 +234,31 @@
          (search "rgb:0101/0202/0303"
                  (map 'string #'code-char
                       (sent-by (show (format nil "^]11;?~A" (code-char 7)))))))
+  (flet ((program-colors ()
+           (list (terminal-foreground *terminal*) (terminal-background *terminal*)
+                 (terminal-cursor-color *terminal*)))
+         (osc (text) (show (format nil "^]~A~A" text (code-char 7)))))
+    (check "a program that sets no colors gets the theme's"
+           (equal '(nil nil nil) (program-colors)))
+    (osc "10;#111213") (osc "11;#212223") (osc "12;#313233") (osc "4;1;#414243")
+    (check "a program can set its text, background, cursor and palette colors"
+           (and (equal '((17 18 19) (33 34 35) (49 50 51)) (program-colors))
+                (equal '(65 66 67) (cell-foreground (first (top-cells))))))
+    (check "and is told them when it asks"
+           (search "rgb:2121/2222/2323"
+                   (map 'string #'code-char (sent-by (osc "11;?")))))
+    (use-theme :paper)
+    (update-colors)
+    (update-screen)
+    (check "they outlast a change of theme"
+           (and (equal '((17 18 19) (33 34 35) (49 50 51)) (program-colors))
+                (equal '(65 66 67) (cell-foreground (first (top-cells))))))
+    (osc "110") (osc "111") (osc "112") (osc "104")
+    (check "resetting them brings back the theme's"
+           (and (equal '(nil nil nil) (program-colors))
+                (equal (aref *palette* 1) (cell-foreground (first (top-cells))))))
+    (use-theme :test)
+    (update-colors))
   (let ((current *background*))
     (check "a theme with a mistake is refused, and changes nothing"
            (and (loop for colors in '((:red "red") (:read "#ff0000") (:blue (1 2 256))
