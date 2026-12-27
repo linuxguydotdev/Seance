@@ -110,6 +110,21 @@ in your editor and Cmd-C copies the text. The shell keeps running underneath.
 
 macOS uses Cmd-H to hide an app. In Seance, that's only in the Seance menu.
 
+Files open with the command in `*editor*`, which you can set in `init.lisp`:
+
+```lisp
+(setf *editor* '("/opt/homebrew/bin/emacsclient" "-n"))           ; what it is now
+(setf *editor* '("/usr/local/bin/code" "-g" "{file}:{line}"))     ; VS Code
+```
+
+Give the program's folder too, because an app doesn't have your shell's `PATH`. Without
+`{file}`, `+LINE` and the file go at the end. If `emacsclient` finds an Emacs that has no
+window, Seance adds `-c` to get one. If the command fails, `*fallback-editor*` is used,
+which is macOS's text editor.
+
+The app opens the source it was built from if that's on this Mac. If not, it opens its
+own copy, which is read-only: put your changes in `init.lisp`.
+
 ## Change it while it runs
 
 **From the terminal itself.** Press Cmd-E and type one of these:

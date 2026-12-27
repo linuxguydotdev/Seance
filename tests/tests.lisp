@@ -547,5 +547,57 @@
       (unadvise 'config-directory 'test)
       (uiop:delete-directory-tree folder :validate t :if-does-not-exist :ignore))))
 
+;;; Opening files in an editor. These editors are stand-ins, so no window opens.
+
+(let* ((folder (uiop:ensure-directory-pathname
+                (format nil "~Aseance-editor-~D" (uiop:temporary-directory) (sb-posix:getpid))))
+       (log (namestring (merge-pathnames "log" folder)))
+       (client (namestring (merge-pathnames "emacsclient" folder)))
+       (*fallback-editor* '("/usr/bin/false")))
+  (flet ((fake-emacs (window)
+           ;; Answers the question about windows, and writes down anything else.
+           (with-open-file (out client :direction :output :if-exists :supersede)
+             (format out "#!/bin/sh~%case \"$*\" in '-s x -e '*) echo ~A;; " window)
+             (format out "*) echo \"$@\" >'~A';; esac~%" log))
+           (sb-posix:chmod client #o755)
+           (list client "-s" "x" "-n"))
+         (logged () (string-trim '(#\Newline) (uiop:read-file-string log))))
+    (unwind-protect
+         (progn
+           (ensure-directories-exist folder)
+           (let ((*editor* (fake-emacs "nil")))
+             (check "a file opens in a new window when Emacs has none"
+                    (and (string= "Opened /x.lisp" (open-in-editor "/x.lisp" 7))
+                         (string= "-c -s x -n +7 /x.lisp" (logged)))))
+           (let ((*editor* (fake-emacs "t")))
+             (check "and in the window it has otherwise"
+                    (and (string= "Opened /x.lisp" (open-in-editor "/x.lisp" 7))
+                         (string= "-s x -n +7 /x.lisp" (logged)))))
+           (let ((*editor* (append (fake-emacs "nil") '("+{line}:1" "{file}"))))
+             (check "a command that places the file itself also gets a window"
+                    (and (open-in-editor "/x.lisp" 7)
+                         (string= "-c -s x -n +7:1 /x.lisp" (logged)))))
+           (let ((*editor* '("/usr/local/bin/code" "-g" "{file}:{line}")))
+             (check "the file and line go where the command wants them"
+                    (equal '("/usr/local/bin/code" "-g" "/a {line}.lisp:7")
+                           (editor-command "/a {line}.lisp" 7))))
+           (let ((*editor* '("/bin/sh" "-c" "echo no server >&2; exit 1")))
+             (check "it says why a file didn't open"
+                    (string= "Couldn't open /x.lisp: no server" (open-in-editor "/x.lisp" 1)))
+             (let ((*fallback-editor* '("/usr/bin/true")))
+               (check "and when it opened in the other editor"
+                      (string= "Opened /x.lisp without sh: no server"
+                               (open-in-editor "/x.lisp" 1)))))
+           (let ((*editor* '("/no/such/editor")))
+             (check "a missing editor is reported, not signaled"
+                    (search "Couldn't open /x.lisp: " (open-in-editor "/x.lisp" 1))))
+           (let ((old (merge-pathnames "old.lisp" folder))
+                 (new (merge-pathnames "new.lisp" folder)))
+             (with-open-file (out old :direction :output) (format out "a~%(defun b ()~%"))
+             (with-open-file (out new :direction :output) (format out "a~%~%c~%(defun b ()~%"))
+             (check "a definition is found in a file that changed since the build"
+                    (and (= 4 (matching-line 2 old new)) (= 1 (matching-line 1 old new))))))
+      (uiop:delete-directory-tree folder :validate t :if-does-not-exist :ignore))))
+
 (format t "~&~:[~D failed~;All passed~]~%" (zerop *failures*) *failures*)
 (sb-ext:exit :code (if (zerop *failures*) 0 1) :abort t)
