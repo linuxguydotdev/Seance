@@ -48,6 +48,7 @@ that aren't in this table go to the shell.
 |---|---|
 | Cmd-X | Run a command by name. Type to filter, arrows to choose. |
 | Cmd-E | Evaluate Lisp inside the terminal. Up arrow brings back earlier lines. |
+| Cmd-H | Help: the keys after it are below |
 | Cmd-/ | Say what the next key does |
 | Cmd-. | Open a command's source in your editor |
 | Cmd-, and Cmd-R | Open `init.lisp`, and load it again |
@@ -58,6 +59,27 @@ that aren't in this table go to the shell.
 | Cmd-T | Next color theme |
 | Cmd-O | Open the last web address on screen (from `init.lisp`) |
 | Cmd-J then L | Run `ls -la` (from `init.lisp`) |
+
+## Help
+
+Cmd-H and then one of these, the letters Emacs has after C-h:
+
+| Key | Does |
+|---|---|
+| F, V, X | Read about a function, a variable or a command |
+| O | Read about anything that has a name, types included |
+| A | Search names and documentation |
+| K, C | Read what the next key does, or just say it in the bottom bar |
+| B | List every key |
+| E | Read earlier messages and errors |
+| ? | List these keys, and the ones that work while help is open |
+
+Help comes from the running Lisp, so it has what your `init.lisp` and plugins define,
+with the docstrings you give them, and variables show their value now. It also covers
+libghostty-vt (`vt:`) and Common Lisp. While it's open, Q closes it, S opens the source
+in your editor and Cmd-C copies the text. The shell keeps running underneath.
+
+macOS uses Cmd-H to hide an app. In Seance, that's only in the Seance menu.
 
 ## Change it while it runs
 
@@ -103,6 +125,7 @@ until you pick a restart.
 | Load a plugin | `(use-plugin :which-key)`, explained below |
 | Wrap a function | `(advise 'draw-cursor 'label (lambda (original) ...))`, `unadvise` |
 | Run code on events | `(add-hook *frame-hook* 'f)`, `*output-hook*`, `*startup-hook*` |
+| Show a page of text | `(show-help (format nil "Title~2%  Text"))` |
 | Draw | `draw-text`, `draw-rectangle`, `column-x`, `row-y` |
 
 Commands are safe to call from Emacs. Wrap anything else that touches the terminal
@@ -166,6 +189,7 @@ on the ones above it.
 | `mouse.lisp` | Selecting, the wheel, and mouse reporting to programs |
 | `commands.lisp` | Everyday commands: copy, paste, text size, scroll, clear, Cmd-X |
 | `develop.lisp` | Commands for changing Seance: Cmd-E, find source, load init, restore, plugins, the Sly server |
+| `help.lisp` | Cmd-H: looking up what's defined, and `show-help`, which puts it on screen |
 | `bindings.lisp` | The default keys, all in one place |
 | `main.lisp` | `start`, the frame loop, the window's size and title, screenshots |
 | `app.lisp` | Starting inside `Seance.app` |

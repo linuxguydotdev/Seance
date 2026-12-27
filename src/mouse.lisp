@@ -27,7 +27,8 @@
          (program-wants-it (and (plusp (vt:mouse-tracking-mode (terminal-handle *terminal*)))
                                 (not (member :shift (modifiers-down))))))
     (setf *mouse-cell* cell *buttons* buttons)
-    (cond (program-wants-it
+    (cond (*help*)                      ; it covers the terminal
+          (program-wants-it
            (dolist (button pressed) (send-mouse :press button))
            (dolist (button released) (send-mouse :release button))
            (when (and moved (null pressed)) (send-mouse :motion (first buttons))))
@@ -44,7 +45,8 @@
 
 (defun handle-wheel (rows program-wants-it)
   "ROWS is positive when scrolling up."
-  (cond (program-wants-it
+  (cond (*help* (scroll-help (- rows)))
+        (program-wants-it
          (loop repeat (abs rows) do (send-mouse :press (if (plusp rows) :four :five))))
         ((full-screen-program-p)        ; less and man scroll with the arrow keys
          (loop repeat (abs rows)

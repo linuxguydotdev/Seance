@@ -9,7 +9,7 @@
   (find-if #'probe-file files))
 
 (defvar *font* nil "A .ttf file. Collections (.ttc) don't work.")
-(defvar *bold-font* nil)
+(defvar *bold-font* nil "A .ttf file for bold text.")
 (defvar *fallback-fonts* '() "Where to look for characters the main font doesn't have.")
 
 (defun find-fonts ()

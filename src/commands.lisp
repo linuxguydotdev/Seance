@@ -65,10 +65,7 @@
 (defun matching-commands (text)
   "Commands whose name contains every word of TEXT."
   (let ((words (split-words text)))
-    (sort (remove-if-not (lambda (name)
-                           (every (lambda (word) (search word (symbol-name name)
-                                                         :test #'char-equal))
-                                  words))
+    (sort (remove-if-not (lambda (name) (contains-words-p words (symbol-name name)))
                          *commands*)
           #'string<)))
 

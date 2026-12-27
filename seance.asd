@@ -19,6 +19,7 @@
                (:file "mouse")        ; the mouse
                (:file "commands")     ; everyday commands, and Cmd-X
                (:file "develop")      ; changing Seance while it runs
+               (:file "help")         ; reading about all of it, after Cmd-H
                (:file "bindings")     ; the default keys
                (:file "main")         ; startup and the frame loop
                (:file "app")))        ; starting inside Seance.app

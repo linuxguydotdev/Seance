@@ -12,7 +12,7 @@
 
 (defvar *columns* 100 "How many cells wide the window is when it opens.")
 (defvar *lines* 30 "How many lines tall it is, without the bottom bar.")
-(defvar *scrollback-lines* 10000)
+(defvar *scrollback-lines* 10000 "How many lines a new terminal keeps to scroll back to.")
 
 (defclass terminal ()
   ((handle :accessor terminal-handle
@@ -214,6 +214,7 @@ window stays responsive. Return :EOF if the shell has exited."
                         (if (= row row-b) (min columns (1+ column-b)) columns)))))
 
 (defun selected-text ()
+  "The text that's selected, or NIL."
   (when (terminal-selection *terminal*)
     (with-output-to-string (out)
       (loop for ((row start end) . more) on (selected-spans)

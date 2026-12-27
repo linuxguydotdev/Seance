@@ -14,16 +14,6 @@
                     (multiple-value-list (eval (read-from-string text))))))
        :history '*lisp-history*))
 
-(defcommand describe-key ()
-  "Say what the next key you press does."
-  (message "Describe key: press it now")
-  (setf *read-key-function*
-        (lambda (keys binding)
-          (if binding
-              (message "~A runs ~(~A~): ~A" keys binding (command-summary binding))
-              (message "~A isn't bound, so it ~:[goes to the shell~;does nothing~]"
-                       keys (search "s-" keys))))))
-
 ;;; ---------------------------------------------------------------------------
 ;;; Opening source files
 
@@ -56,17 +46,34 @@
         (file-position in 0)
         (1+ (loop repeat end count (eql (read-char in nil) #\Newline)))))))
 
+(defun definition-place (name &optional (kind :function))
+  "The file where NAME is defined as a KIND, one of its HELP-KINDS, and the number of
+the form in it. NIL if it isn't from a file that's here."
+  (loop for type in (case kind
+                      ((:variable :constant) '(:variable :constant))
+                      (:type '(:class :structure :condition))
+                      ;; A slot's accessor is only known as a method.
+                      (t '(:function :macro :generic-function :method)))
+        do (dolist (source (ignore-errors
+                            (sb-introspect:find-definition-sources-by-name name type)))
+             (let* ((file (sb-introspect:definition-source-pathname source))
+                    (ours (and file (ignore-errors (probe-file (local-source file))))))
+               (when ours
+                 (return-from definition-place
+                   (values ours (first (sb-introspect:definition-source-form-path
+                                        source)))))))))
+
+(defun edit-definition (name &optional (kind :function))
+  "Open the source of NAME in your editor."
+  (multiple-value-bind (file form) (definition-place name kind)
+    (if file
+        ;; Another library's file may not make sense to read from here.
+        (edit-file file (or (and form (ignore-errors (line-of-form file form))) 1))
+        (message "~(~A~) wasn't defined in a file that's here" name))))
+
 (defcommand find-function ()
   "Open the source of a command in your editor."
-  (ask "Find function: "
-       (lambda (name)
-         (let* ((source (sb-introspect:find-definition-source (fdefinition name)))
-                (file (sb-introspect:definition-source-pathname source))
-                (form (first (sb-introspect:definition-source-form-path source))))
-           (if file
-               (let ((file (local-source file)))
-                 (edit-file file (if form (line-of-form file form) 1)))
-               (message "~(~A~) was defined at a prompt, not in a file" name))))
+  (ask "Find function: " 'edit-definition
        :candidates 'matching-commands :describe 'command-line))
 
 (defcommand edit-init ()

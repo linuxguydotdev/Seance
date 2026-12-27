@@ -28,6 +28,7 @@
     (rl-end)))
 
 (defun draw-rectangle (x y width height color &optional (alpha 255))
+  "Fill a rectangle with its top left corner at X, Y. ALPHA 0 is clear, 255 is solid."
   (quad x y width height 1 1 1 1 color alpha))
 
 (defun draw-character (character x y color &key bold (alpha 255))
@@ -47,21 +48,23 @@
           do (draw-character character (+ x (* i *cell-width*)) y color
                              :bold bold :alpha alpha)))
 
-(defun column-x (column) (+ *padding* (* column *cell-width*)))
-(defun row-y (row) (+ *padding* (* row *cell-height*)))
-(defun window-width () (rl-screen-width))
-(defun window-height () (rl-screen-height))
+(defun column-x (column) "Left edge of COLUMN." (+ *padding* (* column *cell-width*)))
+(defun row-y (row) "Top of ROW." (+ *padding* (* row *cell-height*)))
+(defun window-width () "In points." (rl-screen-width))
+(defun window-height () "In points." (rl-screen-height))
 (defun bar-y () "Top of the bottom bar." (- (window-height) *cell-height* 4))
 
 ;;; ---------------------------------------------------------------------------
 ;;; The frame
 
 (defun draw-frame ()
+  "Draw the whole window: the terminal, or help if it's open, and the bottom bar."
   (draw-rectangle 0 0 (window-width) (window-height) *background*)
-  (draw-backgrounds)
-  (draw-selection)
-  (draw-cursor)
-  (draw-cells)
+  (cond (*help* (draw-help))
+        (t (draw-backgrounds)
+           (draw-selection)
+           (draw-cursor)
+           (draw-cells)))
   (draw-bar))
 
 (defun cell-colors (cell)
