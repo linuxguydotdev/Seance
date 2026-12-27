@@ -568,11 +568,19 @@
            (let ((*editor* (fake-emacs "nil")))
              (check "a file opens in a new window when Emacs has none"
                     (and (string= "Opened /x.lisp" (open-in-editor "/x.lisp" 7))
-                         (string= "-s x -n -c +7 /x.lisp" (logged)))))
+                         (string= "-c -s x -n +7 /x.lisp" (logged)))))
            (let ((*editor* (fake-emacs "t")))
              (check "and in the window it has otherwise"
                     (and (string= "Opened /x.lisp" (open-in-editor "/x.lisp" 7))
                          (string= "-s x -n +7 /x.lisp" (logged)))))
+           (let ((*editor* (append (fake-emacs "nil") '("+{line}:1" "{file}"))))
+             (check "a command that places the file itself also gets a window"
+                    (and (open-in-editor "/x.lisp" 7)
+                         (string= "-c -s x -n +7:1 /x.lisp" (logged)))))
+           (let ((*editor* '("/usr/local/bin/code" "-g" "{file}:{line}")))
+             (check "the file and line go where the command wants them"
+                    (equal '("/usr/local/bin/code" "-g" "/a {line}.lisp:7")
+                           (editor-command "/a {line}.lisp" 7))))
            (let ((*editor* '("/bin/sh" "-c" "echo no server >&2; exit 1")))
              (check "it says why a file didn't open"
                     (string= "Couldn't open /x.lisp: no server" (open-in-editor "/x.lisp" 1)))

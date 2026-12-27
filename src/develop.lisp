@@ -18,7 +18,9 @@
 ;;; Opening source files
 
 (defvar *editor* '("/opt/homebrew/bin/emacsclient" "-n")
-  "Program and arguments that open a file. It gets +LINE and the file name.")
+  "The command that opens a file: a program, with its folder, and its arguments. {file}
+and {line} in an argument are filled in. Without {file}, +LINE and the file go at the
+end, which is what Emacs and vi expect.")
 
 (defvar *fallback-editor* '("/usr/bin/open" "-t")
   "Opens a file when *EDITOR* fails, such as when no Emacs server is running.")
@@ -36,26 +38,47 @@ worked, and what it printed."
                                                  (get-output-stream-string output))))))
     (error (condition) (values nil (princ-to-string condition)))))
 
+(defun fill-in (argument file line)
+  "ARGUMENT of *EDITOR* with {file} and {line} replaced."
+  (flet ((put (value name text)
+           (let ((start (search name text)))
+             (if start
+                 (concatenate 'string (subseq text 0 start) value
+                              (subseq text (+ start (length name))))
+                 text))))
+    ;; The file goes last, since its name can hold anything.
+    (put file "{file}" (put (princ-to-string line) "{line}" argument))))
+
 (defun emacs-window-p ()
   "Go to a window of the Emacs that *EDITOR* talks to. NIL if it has none: started as a
 daemon, Emacs opens files without showing them anywhere, and says that went well."
   (multiple-value-bind (worked answer)
-      (run-editor (remove "-n" *editor* :test #'equal) "-e" ; -n wouldn't wait for the answer
+      ;; With -n it wouldn't wait for the answer.
+      (run-editor (remove-if (lambda (argument)
+                               (or (string= argument "-n") (find #\{ argument)))
+                             *editor*)
+                  "-e"
                   "(let ((frame (seq-find (lambda (f) (and (display-graphic-p f)
                                                            (frame-visible-p f)))
                                           (frame-list))))
                      (when frame (select-frame-set-input-focus frame) t))")
     (and worked (string= answer "t"))))
 
+(defun editor-command (file line)
+  "*EDITOR* as the command that opens FILE at LINE."
+  (let ((command *editor*))
+    (unless (some (lambda (argument) (search "{file}" argument)) command)
+      (setf command (append command '("+{line}" "{file}"))))
+    (when (and (string= (file-namestring (first command)) "emacsclient")
+               (not (member "-c" command :test #'string=))
+               (not (emacs-window-p)))
+      (setf command (list* (first command) "-c" (rest command)))) ; in a new window
+    (mapcar (lambda (argument) (fill-in argument file line)) command)))
+
 (defun open-in-editor (file line)
   "Open FILE at LINE, wait until that's done, and return what to say about it."
   (let ((program (first *editor*)))
-    (multiple-value-bind (worked problem)
-        (apply 'run-editor *editor*
-               (append (when (and (string= (file-namestring program) "emacsclient")
-                                  (not (emacs-window-p)))
-                         '("-c"))       ; in a new window
-                       (list (format nil "+~D" line) file)))
+    (multiple-value-bind (worked problem) (run-editor (editor-command file line))
       (cond (worked (format nil "Opened ~A" file))
             ((run-editor *fallback-editor* file)
              (format nil "Opened ~A without ~A: ~A" file (file-namestring program) problem))
