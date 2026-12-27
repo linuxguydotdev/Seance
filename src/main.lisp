@@ -1,4 +1,5 @@
-;;;; main.lisp — opening the window and running the frame loop.
+;;;; main.lisp — opening the window and running the frame loop. raylib can only have one
+;;;; window, so each window is a Seance of its own, and NEW-WINDOW starts another.
 
 (in-package :seance)
 
@@ -28,6 +29,7 @@
              (rl-set-window-size (ceiling (+ (* 2 *padding*) (* *columns* *cell-width*)))
                                  (ceiling (+ (* 2 *padding*) (* *lines* *cell-height*)
                                              *cell-height* 4)))
+             (reporting-errors ("Window") (place-window))
              (open-terminal)
              (show-current-terminal)
              (fit-to-window)
@@ -37,29 +39,89 @@
       (mapc #'close-terminal *terminals*)
       (rl-close-window))))
 
+(defmacro objc-send (type object selector &rest arguments)
+  "What [object selector: argument] does in Objective-C, returning a TYPE."
+  `(cffi:foreign-funcall
+    "objc_msgSend" :pointer ,object
+    :pointer (cffi:foreign-funcall "sel_registerName" :string ,selector :pointer)
+    ,@arguments ,type))
+
 (defun free-menu-key (letter)
   "Keep the menu bar from taking Cmd-LETTER, so it arrives here as a key press. The
 menu item stays: Hide Seance still works from the menu."
-  (macrolet ((send (type object selector &rest arguments)
-               ;; What [object selector: argument] does in Objective-C.
-               `(cffi:foreign-funcall
-                 "objc_msgSend" :pointer ,object
-                 :pointer (cffi:foreign-funcall "sel_registerName" :string ,selector :pointer)
-                 ,@arguments ,type)))
-    (flet ((class-named (name) (cffi:foreign-funcall "objc_getClass" :string name :pointer))
-           (items (menu)
-             ;; Sending to a null pointer returns 0, so an item without a menu is fine.
-             (loop for i below (send :long menu "numberOfItems")
-                   collect (send :pointer menu "itemAtIndex:" :long i))))
-      (let ((application (send :pointer (class-named "NSApplication") "sharedApplication"))
-            (nothing (send :pointer (class-named "NSString") "string")))
-        (dolist (menu (items (send :pointer application "mainMenu")))
-          (dolist (item (items (send :pointer menu "submenu")))
-            (when (and (string= letter (send :string (send :pointer item "keyEquivalent")
-                                             "UTF8String"))
-                       (= (ash 1 20)    ; Cmd and nothing else
-                          (send :unsigned-long item "keyEquivalentModifierMask")))
-              (send :void item "setKeyEquivalent:" :pointer nothing))))))))
+  (flet ((class-named (name) (cffi:foreign-funcall "objc_getClass" :string name :pointer))
+         (items (menu)
+           ;; Sending to a null pointer returns 0, so an item without a menu is fine.
+           (loop for i below (objc-send :long menu "numberOfItems")
+                 collect (objc-send :pointer menu "itemAtIndex:" :long i))))
+    (let ((application (objc-send :pointer (class-named "NSApplication") "sharedApplication"))
+          (nothing (objc-send :pointer (class-named "NSString") "string")))
+      (dolist (menu (items (objc-send :pointer application "mainMenu")))
+        (dolist (item (items (objc-send :pointer menu "submenu")))
+          (when (and (string= letter (objc-send :string
+                                                (objc-send :pointer item "keyEquivalent")
+                                                "UTF8String"))
+                     (= (ash 1 20)      ; Cmd and nothing else
+                        (objc-send :unsigned-long item "keyEquivalentModifierMask")))
+            (objc-send :void item "setKeyEquivalent:" :pointer nothing)))))))
+
+;;; ---------------------------------------------------------------------------
+;;; More windows
+
+(defvar *window-offset* 28 "Points right and down from this window that a new one opens.")
+
+(defun integers-in (text)
+  "The numbers in TEXT, which has spaces between them, without their decimals."
+  (mapcar (lambda (word) (parse-integer word :junk-allowed t)) (split-words text)))
+
+(defun next-window-place ()
+  "Where a new window's top left corner goes, as \"X Y\". Cocoa measures Y upward."
+  ;; The frame is \"x y width height\" and then the screen's. As text, because we don't
+  ;; have a way to get a struct.
+  (destructuring-bind (x y width height &rest screen)
+      (integers-in (objc-send :string
+                              (objc-send :pointer (rl-window-handle) "stringWithSavedFrame")
+                              "UTF8String"))
+    (declare (ignore width screen))
+    (format nil "~D ~D" (+ x *window-offset*) (- (+ y height) *window-offset*))))
+
+(defun place-window ()
+  "Move this window to where the one that opened it said, if one did."
+  (let ((place (integers-in (or (sb-posix:getenv "SEANCE_WINDOW_PLACE") ""))))
+    (sb-posix:unsetenv "SEANCE_WINDOW_PLACE") ; so programs in the shell don't get it
+    (when (= 2 (length place))
+      ;; An NSPoint is passed as two doubles. Unlike setFrameTopLeftPoint, this keeps the
+      ;; window on the screen: past the bottom, it starts again at the top.
+      (objc-send :void (rl-window-handle) "cascadeTopLeftFromPoint:"
+                 :double (float (first place) 1d0) :double (float (second place) 1d0)))))
+
+(defun new-window-command (place)
+  "The program and arguments that start another Seance, with its window at PLACE."
+  (let ((settings (list (format nil "SEANCE_WINDOW_PLACE=~A" place)))
+        (config (sb-posix:getenv "XDG_CONFIG_HOME")))
+    (if *in-app*
+        (progn
+          ;; An app that macOS opens doesn't get our environment.
+          (when config (push (format nil "XDG_CONFIG_HOME=~A" config) settings))
+          `("/usr/bin/open" "-n" ,@(loop for setting in settings
+                                         append (list "--env" setting))
+                            ,(namestring (merge-pathnames "../../" *seance-directory*))))
+        `("/usr/bin/env" ,@settings
+                         ,(namestring (merge-pathnames "seance" *seance-directory*))))))
+
+(defcommand new-window ()
+  "Open another window. It's a Seance of its own, with its own buffers."
+  (destructuring-bind (program . arguments) (new-window-command (next-window-place))
+    (sb-ext:run-program program arguments
+                        :wait nil
+                        :status-hook
+                        (lambda (process)
+                          (when (and (eq (sb-ext:process-status process) :exited)
+                                     (plusp (sb-ext:process-exit-code process)))
+                            (message "A window opened from here ended with an error"))))))
+
+;;; ---------------------------------------------------------------------------
+;;; The frame loop
 
 (defun frame ()
   "One turn of the loop: take input, update, draw."

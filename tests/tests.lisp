@@ -53,6 +53,17 @@
                                    (all-good binding)
                                    (member binding *commands*)))))
          (all-good *global-map*)))
+(check "a new window starts this Seance's own script, and is told its place"
+       (let ((command (new-window-command "10 -20")))
+         (and (member "SEANCE_WINDOW_PLACE=10 -20" command :test #'string=)
+              (probe-file (first (last command))))))
+(check "in the app, a new window opens another copy of the app"
+       (let ((command (let ((*in-app* t)
+                            (*seance-directory* #p"/A/Seance.app/Contents/Resources/"))
+                        (new-window-command "10 20"))))
+         (and (equal '("/usr/bin/open" "-n") (subseq command 0 2))
+              (string= "/A/Seance.app/Contents/Resources/../../" (first (last command))))))
+(check "a window's place is read as numbers" (equal '(10 -20 3) (integers-in "10 -20 3.5 ")))
 (check "commands are found by part of their name"
        (member 'scroll-up (matching-commands "up scr")))
 (check "a failing command is reported, not signaled"

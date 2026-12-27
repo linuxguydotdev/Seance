@@ -46,6 +46,7 @@ folders this Mac has them in."
   ("SetTargetFPS" rl-set-target-fps :void (fps :int))
   ("SetWindowSize" rl-set-window-size :void (w :int) (h :int))
   ("SetWindowTitle" rl-set-window-title :void (title :string))
+  ("GetWindowHandle" rl-window-handle :pointer) ; the NSWindow
   ("GetScreenWidth" rl-screen-width :int)
   ("GetScreenHeight" rl-screen-height :int)
   ("GetRenderWidth" rl-render-width :int)

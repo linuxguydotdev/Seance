@@ -71,7 +71,7 @@ buffers running, and Cmd-B gets them back.
 |---|---|
 | Cmd-B | Switch this pane to another buffer. Type part of its name, program or folder. Return alone goes to the last one. |
 | Cmd-Left, Cmd-Right | Previous, next buffer in this pane |
-| Cmd-N | New shell in this pane |
+| Cmd-N | New window |
 | Cmd-W | End this shell and close its pane. It asks first if a program is running. |
 | Cmd-D, Cmd-Shift-D | Split to the right, or down, with a new shell |
 | Cmd-Shift-W | Close this pane, but keep its shell |
@@ -83,11 +83,16 @@ buffers running, and Cmd-B gets them back.
 | Cmd-Shift-], Cmd-Shift-[ | Next, previous tab |
 
 Click a pane or a tab to go there, and drag the line between two panes to resize them.
-Cmd-X also has `rename-buffer`, `rename-tab`, `close-tab` and `balance-panes`.
+Cmd-X also has `new-buffer`, for a new shell in this pane, and `rename-buffer`, `rename-tab`,
+`close-tab` and `balance-panes`.
 
 When a shell ends, its panes close. The last pane shows another buffer instead, and when
 there are none left, Seance quits. A shell has one size, so a buffer that's in two panes
 is as big as the smaller one, and both scroll together.
+
+Each window is a Seance of its own, because raylib can only have one. So a window has its
+own buffers, tabs and icon in the Dock, Cmd-Q quits only that one, and a change you make
+with Cmd-E stays in it. Emacs connects to each on its own port.
 
 ## Help
 
@@ -151,7 +156,7 @@ until you pick a restart.
 | Say something | `(message "~D files" 3)` |
 | Ask for a line of text | `(ask "Name: " (lambda (name) ...))` |
 | Make a command and bind it | `defcommand`, `define-key` |
-| Open things | `(split-pane :right)`, `(open-tab)`, `(open-terminal)`, `(new-buffer)` |
+| Open things | `(split-pane :right)`, `(open-tab)`, `(open-terminal)`, `(new-buffer)`, `(new-window)` |
 | Find and show a buffer | `(show-terminal (buffer-named "logs"))`, `*terminals*`, `*tabs*`, `*pane*` |
 | Use a shell that isn't current | `(let ((*terminal* (buffer-named "logs"))) (send-string ...))` |
 | Make a buffer of text, without a shell | `(open-terminal :shell nil :name "notes")`, then `feed-terminal` |
@@ -276,7 +281,7 @@ on the ones above it.
 | `develop.lisp` | Commands for changing Seance: Cmd-E, find source, load init, restore, plugins, the Sly server |
 | `help.lisp` | Cmd-H: looking up what's defined, and `show-help`, which puts it on screen |
 | `bindings.lisp` | The default keys, all in one place |
-| `main.lisp` | `start`, the frame loop, the window's size and title, screenshots |
+| `main.lisp` | `start`, the frame loop, `new-window`, the window's size, place and title, screenshots |
 | `app.lisp` | Starting inside `Seance.app` |
 
 | Elsewhere | |
