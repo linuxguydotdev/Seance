@@ -205,9 +205,21 @@
                          (substitute #\Escape #\^ text) :external-format :utf-8))
          (update-screen))
        (top-cells () (coerce (aref (terminal-screen *terminal*) 0) 'list)))
-  (check "every theme that comes with Seance sets the 16 ANSI colors, and can be used"
-         (loop for (name . colors) in *themes*
-               always (and (null (set-difference *ansi-colors* colors)) (use-theme name))))
+  (check "Seance starts with xterm's colors"
+         (and (eq :xterm *theme*)
+              (equal '((255 255 255) (0 0 0) (0 0 0))
+                     (list *background* *foreground* *cursor-color*))
+              (equal '((205 0 0) (0 0 238) (92 92 255) (0 0 95) (238 238 238))
+                     (mapcar (lambda (number) (aref *palette* number)) '(1 4 12 17 255)))))
+  (check "next-theme goes to the dark ones and back"
+         (and (progn (call-command 'next-theme) (eq :xterm-dark *theme*))
+              (equal '((0 0 0) (229 229 229) (205 0 0))
+                     (list *background* *foreground* (aref *palette* 1)))
+              (progn (call-command 'next-theme) (eq :xterm *theme*))))
+  (check "a theme that doesn't exist is reported, not signaled, and changes nothing"
+         (and (null (use-theme :test-missing)) (eq :xterm *theme*)
+              (search "no theme called :test-missing" (first *messages*))
+              (equal '(255 255 255) *background*)))
   (define-theme :test :background "#010203" :foreground '(4 5 6) :cursor "#070809"
     :red "#FF0102" :bright-white "#fafbfc" :bold "#101112" :palette '(208 "#0a0b0c"))
   (use-theme :test)
@@ -247,7 +259,9 @@
     (check "and is told them when it asks"
            (search "rgb:2121/2222/2323"
                    (map 'string #'code-char (sent-by (osc "11;?")))))
-    (use-theme :paper)
+    (define-theme :test-other :background "#101e18" :foreground "#cde0c8")
+    (call-command 'next-theme)
+    (check "next-theme goes to the next one" (eq :test-other *theme*))
     (update-colors)
     (update-screen)
     (check "they outlast a change of theme"
@@ -267,7 +281,7 @@
                                (error () t)))
                 (eq current *background*)
                 (equal "#030201" (getf (theme-colors :test) :red)))))
-  (apply 'define-theme :test-child :red "#ff5544" (theme-colors :forest))
+  (apply 'define-theme :test-child :red "#ff5544" (theme-colors :test-other))
   (use-theme :test-child)
   (check "a theme can be another one with one color changed"
          (and (equal '(255 85 68) (aref *palette* 1)) (equal '(16 30 24) *background*)))
@@ -276,9 +290,10 @@
          (and (not (cell-selected-p 4 0)) (cell-selected-p 5 0) (cell-selected-p 0 1)
               (cell-selected-p 2 1) (not (cell-selected-p 3 1))))
   (setf (terminal-selection *terminal*) nil
-        *themes* (remove-if (lambda (theme) (member (first theme) '(:test :test-child)))
+        *themes* (remove-if (lambda (theme)
+                              (member (first theme) '(:test :test-other :test-child)))
                             *themes*))
-  (use-theme :night)
+  (use-theme :xterm)
   (update-colors))
 
 ;;; Several terminals

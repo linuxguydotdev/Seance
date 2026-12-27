@@ -166,9 +166,9 @@ from there in `(with-lock ...)`, because libghostty-vt isn't thread-safe.
 
 ## Themes
 
-Seance comes with `:night`, `:paper`, `:forest` and `:plum`. Cmd-Shift-T goes through
-them, and `(use-theme :forest)` in `init.lisp` chooses one. To make your own, put this
-above that line:
+Seance comes with xterm's colors: `:xterm` is black on white, like xterm if you don't
+configure it, and `:xterm-dark` is light gray on black. For others, define your own in
+`init.lisp`, or load a plugin that has some:
 
 ```lisp
 (define-theme :mine
@@ -176,25 +176,29 @@ above that line:
   :black "#1c2228" :red "#e06c75" :green "#98c379" :yellow "#e5c07b"
   :blue "#61afef" :magenta "#c678dd" :cyan "#56b6c2" :white "#abb2bf"
   :bright-black "#5c6370" :bright-red "#ff8a93")
+(use-theme :mine)
 ```
+
+`use-theme` goes after the theme or its plugin. Cmd-Shift-T goes through all the
+themes there are.
 
 A color is `"#rrggbb"` or `(r g b)`. All of them are optional:
 
 | Color | For | If you leave it out |
 |---|---|---|
-| `:background`, `:foreground` | The window, and text without a color | Night's |
+| `:background`, `:foreground` | The window, and text without a color | Xterm's |
 | `:cursor`, `:cursor-text` | The cursor, and the character under it | The foreground, the background |
 | `:bold` | Bold text without a color | Like other text |
 | `:selection`, `:selection-text` | Behind selected text, and the text | A mix, the text's own colors |
-| `:black` to `:white`, `:bright-black` to `:bright-white` | The 16 ANSI colors, in the order black, red, green, yellow, blue, magenta, cyan, white | libghostty-vt's |
-| `:palette` | Any of the 256 colors by number: `(208 "#ff8800" 236 "#1c2228")` | libghostty-vt's |
+| `:black` to `:white`, `:bright-black` to `:bright-white` | The 16 ANSI colors, in the order black, red, green, yellow, blue, magenta, cyan, white | Xterm's |
+| `:palette` | Any of the 256 colors by number: `(208 "#ff8800" 236 "#1c2228")` | Xterm's |
 | `:bar-background`, `:bar-foreground` | The bottom bar and the tab bar | A mix of background and foreground |
 | `:divider` | The lines between panes | The same |
 
 To change one color of a theme, put it in front of the others:
 
 ```lisp
-(apply 'define-theme :my-forest :red "#ff5544" (theme-colors :forest))
+(apply 'define-theme :my-other :red "#ff5544" (theme-colors :mine))
 ```
 
 Evaluating `define-theme` for the current theme shows it at once, so you can try colors
