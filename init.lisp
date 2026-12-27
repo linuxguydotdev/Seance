@@ -55,10 +55,12 @@
 |#
 
 #|
-;; Draw on top of every frame: a line under the row the cursor is on.
+;; Draw on top of every frame: a line under the row the cursor is on. COLUMN-X and
+;; ROW-Y count from the pane you're typing in.
 (defun underline-current-row ()
   (when (terminal-cursor *terminal*)
-    (draw-rectangle 0 (row-y (1+ (second (terminal-cursor *terminal*)))) (window-width) 1
+    (draw-rectangle (column-x 0) (row-y (1+ (second (terminal-cursor *terminal*))))
+                    (* *cell-width* (terminal-columns *terminal*)) 1
                     *cursor-color* 120)))
 (add-hook *frame-hook* 'underline-current-row)
 |#

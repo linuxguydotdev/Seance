@@ -63,6 +63,7 @@ folders this Mac has them in."
   ("GetMouseY" rl-mouse-y :int)
   ("IsMouseButtonDown" rl-mouse-down-p :bool (button :int))
   ("GetMouseWheelMove" rl-mouse-wheel :float)
+  ("SetMouseCursor" rl-set-mouse-cursor :void (cursor :int))
   ("GetClipboardText" rl-clipboard-text :string)
   ("SetClipboardText" rl-set-clipboard-text :void (text :string))
   ;; fonts

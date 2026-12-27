@@ -6,8 +6,6 @@
 
 (in-package :seance)
 
-(defvar *padding* 6 "Points between the window's edge and the text.")
-
 ;;; ---------------------------------------------------------------------------
 ;;; Building blocks
 
@@ -47,22 +45,48 @@
           do (draw-character character (+ x (* i *cell-width*)) y color
                              :bold bold :alpha alpha)))
 
-(defun column-x (column) (+ *padding* (* column *cell-width*)))
-(defun row-y (row) (+ *padding* (* row *cell-height*)))
-(defun window-width () (rl-screen-width))
-(defun window-height () (rl-screen-height))
-(defun bar-y () "Top of the bottom bar." (- (window-height) *cell-height* 4))
+(defun draw-outline (x y width height color)
+  (draw-rectangle x y width 1 color)
+  (draw-rectangle x (+ y height -1) width 1 color)
+  (draw-rectangle x y 1 height color)
+  (draw-rectangle (+ x width -1) y 1 height color))
+
+(defun column-x (column)
+  "Where COLUMN starts in the current pane."
+  (+ (if *pane* (area-x *pane*) 0) *padding* (* column *cell-width*)))
+(defun row-y (row)
+  "Where ROW starts in the current pane."
+  (+ (if *pane* (area-y *pane*) 0) *padding* (* row *cell-height*)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; The frame
 
 (defun draw-frame ()
   (draw-rectangle 0 0 (window-width) (window-height) *background*)
+  (dolist (pane (tab-panes))
+    (let ((*pane* pane) (*terminal* (pane-terminal pane)))
+      (draw-pane)))
+  (draw-dividers)
+  (draw-tab-bar)
+  (draw-bar))
+
+(defvar *other-pane-fade* 70
+  "How much to fade the panes you aren't typing in, from 0 (not at all) to 255.")
+
+(defun draw-pane ()
+  "Draw *TERMINAL* in *PANE*."
   (draw-backgrounds)
   (draw-selection)
   (draw-cursor)
   (draw-cells)
-  (draw-bar))
+  (unless (selected-pane-p)
+    (draw-rectangle (area-x *pane*) (area-y *pane*) (area-width *pane*) (area-height *pane*)
+                    *background* *other-pane-fade*)))
+
+(defun draw-dividers ()
+  "Draw the lines between panes."
+  (loop for (nil nil x y width height) in (dividers (tab-root *tab*))
+        do (draw-rectangle x y width height (mix *background* *foreground* 0.3))))
 
 (defun cell-colors (cell)
   "The colors to draw CELL with, as two values. The background is NIL if it's
@@ -98,7 +122,7 @@ the window's own."
   "Draw the text of CELL. Its background is already there."
   (let ((text (cell-text cell))
         (flags (cell-flags cell))
-        (cursor (terminal-cursor *terminal*)))
+        (cursor (and (selected-pane-p) (terminal-cursor *terminal*))))
     (unless (or (logtest flags vt:+style-invisible+)
                 (and (zerop flags) (or (string= text "") (string= text " "))))
       (let ((color (if (and (eql column (first cursor)) (eql row (second cursor)))
@@ -127,5 +151,8 @@ the window's own."
 (defun draw-cursor ()
   (when (terminal-cursor *terminal*)
     (destructuring-bind (column row) (terminal-cursor *terminal*)
-      (draw-rectangle (column-x column) (row-y row) *cell-width* *cell-height*
-                      *cursor-color*))))
+      (if (selected-pane-p)
+          (draw-rectangle (column-x column) (row-y row) *cell-width* *cell-height*
+                          *cursor-color*)
+          (draw-outline (column-x column) (row-y row) *cell-width* *cell-height*
+                        *cursor-color*)))))

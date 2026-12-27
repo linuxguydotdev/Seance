@@ -28,6 +28,8 @@
                                  (ceiling (+ (* 2 *padding*) (* *lines* *cell-height*)
                                              *cell-height* 4)))
              (open-terminal)
+             (show-current-terminal)
+             (fit-to-window)
              (run-hook *startup-hook*))
            (loop until (or *quit* (rl-window-should-close))
                  do (frame)))
@@ -40,11 +42,14 @@
   (unwind-protect
        (with-lock
          (reporting-errors ("Input") (read-keyboard) (read-mouse))
+         (serve-shells)
+         (reporting-errors ("Panes") (show-current-terminal))
          (reporting-errors ("Font") (update-font))
          (reporting-errors ("Resize") (fit-to-window))
-         (serve-shells)
          (when *terminal*
-           (reporting-errors ("Screen") (update-screen))
+           (reporting-errors ("Screen")
+             (dolist (pane (tab-panes))
+               (let ((*terminal* (pane-terminal pane))) (update-screen))))
            (reporting-errors ("Drawing") (draw-frame))
            (run-hook *frame-hook*)
            (update-window-title))
@@ -60,9 +65,10 @@
 (defun serve-shells ()
   "Exchange bytes with every shell, shown or not. Quit when the last one exits."
   (dolist (terminal *terminals*)
-    (when (eq :eof (let ((*terminal* terminal))
-                     (flush-shell (terminal-shell terminal))
-                     (read-shell-output)))
+    (when (and (terminal-shell terminal)
+               (eq :eof (let ((*terminal* terminal))
+                          (flush-shell (terminal-shell terminal))
+                          (read-shell-output))))
       (close-terminal terminal)))
   (unless *terminals* (setf *quit* t)))
 
@@ -82,12 +88,16 @@
   (message "Saved ~A" file))
 
 (defun fit-to-window ()
-  "Keep every terminal as many cells wide and tall as the window has room for."
-  (let ((columns (max 2 (floor (- (window-width) (* 2 *padding*)) *cell-width*)))
-        (lines (max 2 (floor (- (bar-y) (* 2 *padding*)) *cell-height*)))
-        (width (round (* *cell-width* *scale*)))
-        (height (round (* *cell-height* *scale*))))
-    (dolist (*terminal* *terminals*)
+  "Divide the window among the current tab's panes, and make every terminal in it as
+many cells wide and tall as its pane has room for. The others wait until they're shown."
+  (arrange-panes)
+  (dolist (*terminal* (remove-duplicates (mapcar #'pane-terminal (tab-panes))))
+    ;; One that's in two panes has to fit in both.
+    (let* ((panes (remove *terminal* (tab-panes) :key #'pane-terminal :test-not #'eq))
+           (columns (reduce #'min (mapcar #'pane-columns panes)))
+           (lines (reduce #'min (mapcar #'pane-lines panes)))
+           (width (round (* *cell-width* *scale*)))
+           (height (round (* *cell-height* *scale*))))
       (unless (and (= columns (terminal-columns *terminal*))
                    (= lines (terminal-lines *terminal*)))
         (resize-terminal columns lines width height)))))
@@ -95,7 +105,7 @@
 (defvar *shown-title* nil)
 
 (defun update-window-title ()
-  (let ((title (terminal-title *terminal*)))
+  (let ((title (terminal-label)))
     (unless (equal title *shown-title*)
       (setf *shown-title* title)
-      (rl-set-window-title (if (string= title "") "Seance" title)))))
+      (rl-set-window-title title))))

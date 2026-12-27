@@ -12,9 +12,12 @@
                (:file "terminal")     ; a shell and its screen, through libghostty-vt
                (:file "theme")        ; colors
                (:file "fonts")        ; characters to pictures
+               (:file "panes")        ; dividing the window: panes, splits and tabs
                (:file "draw")         ; the window
                (:file "bar")          ; the bottom bar
                (:file "minibuffer")   ; the prompt in the bottom bar
+               (:file "buffers")      ; naming, switching and ending buffers
+               (:file "tabs")         ; tab commands and the bar at the top
                (:file "keys")         ; the keyboard
                (:file "mouse")        ; the mouse
                (:file "commands")     ; everyday commands, and Cmd-X

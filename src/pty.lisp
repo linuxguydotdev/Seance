@@ -154,6 +154,34 @@ now, or :EOF once it has exited."
                    ((= count (length bytes)) (pop (shell-unsent shell)))
                    (t (setf (first (shell-unsent shell)) (subseq bytes count)))))))
 
+(defun shell-program-pid (shell)
+  "The process that has the shell's terminal: the shell itself, or what it's running."
+  (when (shell-fd shell)
+    (let ((group (cffi:foreign-funcall "tcgetpgrp" :int (shell-fd shell) :int)))
+      (when (plusp group) group))))
+
+(defun shell-busy-p (shell)
+  "True while the shell is running a program, rather than waiting at its prompt."
+  (let ((pid (shell-program-pid shell)))
+    (and pid (/= pid (shell-pid shell)))))
+
+(defun shell-program (shell)
+  "The name of the program that's running, such as \"vim\", or \"\" if macOS won't say."
+  (cffi:with-foreign-object (name :char 256)
+    (let ((length (cffi:foreign-funcall "proc_name" :int (or (shell-program-pid shell) 0)
+                                                    :pointer name :uint32 256 :int)))
+      (if (plusp length) (cffi:foreign-string-to-lisp name :count length) ""))))
+
+(defun shell-folder (shell)
+  "The folder that program is in, or \"\" if macOS won't say."
+  ;; 9 is PROC_PIDVNODEPATHINFO. The path comes after 152 bytes about the folder.
+  (cffi:with-foreign-object (info :char 2352)
+    (if (= 2352 (cffi:foreign-funcall "proc_pidinfo" :int (or (shell-program-pid shell) 0)
+                                                     :int 9 :uint64 0 :pointer info
+                                                     :int 2352 :int))
+        (cffi:foreign-string-to-lisp info :offset 152)
+        "")))
+
 (defun stop-shell (shell)
   "Hang up, as closing a window does."
   (when (shell-fd shell)

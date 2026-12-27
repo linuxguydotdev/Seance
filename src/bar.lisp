@@ -5,10 +5,9 @@
 
 (defun mode-line ()
   "The text of the bottom bar. Redefine this to show whatever you like."
-  (let ((title (terminal-title *terminal*))
-        (back (scrolled-back)))
+  (let ((back (scrolled-back)))
     (format nil "~A  ~Dx~D~@[  ~D lines back~]   Cmd-X commands  Cmd-E Lisp"
-            (if (string= title "") *shell* title)
+            (terminal-label)
             (terminal-columns *terminal*) (terminal-lines *terminal*)
             (when (plusp back) back))))
 

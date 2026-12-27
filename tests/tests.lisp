@@ -140,6 +140,148 @@
   (send-string (format nil "exit~%"))
   (check "when the last one exits, Seance quits" (run-shells-until (lambda () *quit*))))
 
+;;; Buffers, panes and tabs, in a window of 1000 by 624 points with cells of 10 by 20
+
+(setf *quit* nil *cell-width* 10 *cell-height* 20)
+(advise 'window-width 'test (lambda (original) (declare (ignore original)) 1000))
+(advise 'window-height 'test (lambda (original) (declare (ignore original)) 624))
+(advise 'show-mouse-cursor 'test (lambda (original divider) (declare (ignore original divider))))
+
+(flet ((places () (mapcar (lambda (pane) (list (area-x pane) (area-y pane)
+                                               (area-width pane) (area-height pane)))
+                          (tab-panes)))
+       (type-and-submit (text) (minibuffer-insert text) (minibuffer-submit))
+       (run (command) (call-command command) (fit-to-window)))
+  (let ((first (open-terminal)) second third)
+    (show-current-terminal)
+    (fit-to-window)
+    (check "the first terminal gets a tab with one pane, as big as the window"
+           (and (eq first (pane-terminal *pane*)) (equal '((0 0 1000 600)) (places))
+                (= 98 (terminal-columns first)) (= 29 (terminal-lines first))))
+    (run 'split-right)
+    (setf second *terminal*)
+    (check "splitting starts a shell in the new pane and goes there"
+           (and (not (eq first second)) (eq second (pane-terminal *pane*))
+                (equal '((0 0 500 600) (501 0 499 600)) (places))
+                (= 48 (terminal-columns first) (terminal-columns second))))
+    (check "buffers get different names"
+           (equal '("sh" "sh<2>") (mapcar #'terminal-name *terminals*)))
+    (run 'split-down)
+    (setf third *terminal*)
+    (check "splits nest"
+           (equal '((0 0 500 600) (501 0 499 300) (501 301 499 299)) (places)))
+    (check "panes are found by direction"
+           (and (progn (run 'pane-up) (eq second *terminal*))
+                (progn (run 'pane-left) (eq first *terminal*))
+                (progn (run 'pane-left) (eq first *terminal*))
+                (progn (run 'next-pane) (eq second *terminal*))))
+    (let ((window-text (progn (send-string (format nil "stty size~%"))
+                              (run-shells-until (lambda () (on-screen-p "14 48"))))))
+      (check "the shell in a pane knows the pane's size" window-text))
+
+    (handle-mouse 500 100 '(:left) 0)
+    (handle-mouse 300 100 '(:left) 0)
+    (handle-mouse 300 100 '() 0)
+    (fit-to-window)
+    (check "dragging the line between panes resizes them"
+           (equal '((0 0 300 600) (301 0 699 300) (301 301 699 299)) (places)))
+    (handle-mouse 340 400 '(:left) 0)
+    (check "a click selects a pane" (eq third *terminal*))
+    (handle-mouse 390 420 '(:left) 0)
+    (handle-mouse 100 420 '(:left) 0)
+    (handle-mouse 100 420 '() 0)
+    (check "a drag selects cells of the pane it began in, even outside it"
+           (equal '((4 3) (5 0)) (terminal-selection third)))
+    (check "and doesn't leave that pane" (eq third *terminal*))
+    (run 'balance-panes)
+    (check "balance-panes evens them out" (equal '(0 0 500 600) (first (places))))
+
+    (run 'close-pane)
+    (check "closing a pane keeps its shell"
+           (and (member third *terminals*) (eq second *terminal*) (= 2 (length (tab-panes)))))
+    (run 'switch-buffer)
+    (check "switch-buffer offers the last one used first"
+           (eq third (first (current-candidates))))
+    (minibuffer-submit)
+    (check "and shows it in this pane, leaving the other running"
+           (and (eq third (pane-terminal *pane*)) (member second *terminals*)))
+    (run 'next-buffer)
+    (check "next-buffer skips what's in the other panes" (eq second *terminal*))
+    (run 'rename-buffer)
+    (type-and-submit "logs")
+    (check "a renamed buffer is found by name"
+           (and (eq second (buffer-named "logs")) (string= "logs" (terminal-label second))))
+    (run 'switch-buffer)
+    (type-and-submit "sh<3>")
+    (check "typing part of a name switches to it" (eq third *terminal*))
+    (setf *terminal* second)
+    (show-current-terminal)
+    (check "setting *terminal* shows it in the pane" (eq second (pane-terminal *pane*)))
+
+    (show-terminal first)
+    (fit-to-window)
+    (check "one buffer can be in two panes, sized to fit both"
+           (and (= 2 (count first (tab-panes) :key #'pane-terminal))
+                (= 48 (terminal-columns first))))
+    (show-terminal second)
+
+    (run 'new-tab)
+    (let ((fourth *terminal*))
+      (check "a new tab has a shell of its own, below the tab bar"
+             (and (= 2 (length *tabs*)) (equal '((0 24 1000 576)) (places))
+                  (not (member fourth (list first second third)))))
+      (handle-key "s-1" :modifiers '(:super))
+      (check "Cmd-1 goes to the first tab, and its pane" (eq second *terminal*))
+      (handle-mouse 300 10 '(:left) 0)
+      (handle-mouse 300 10 '() 0)
+      (check "a click on the bar goes to a tab" (eq fourth *terminal*))
+      (run 'previous-tab)
+      (check "previous-tab goes around" (eq second *terminal*))
+      (run 'next-tab)
+      (send-string (format nil "sleep 60~%"))
+      (check "a running program is noticed"
+             (run-shells-until (lambda () (shell-busy-p (terminal-shell fourth)))))
+      (check "a buffer's program and folder are listed"
+             (and (string= "sleep" (shell-program (terminal-shell fourth)))
+                  (search "/tmp" (shell-folder (terminal-shell fourth)))
+                  (equal (list fourth) (matching-buffers "sleep tmp"))))
+      (run 'kill-buffer)
+      (type-and-submit "n")
+      (check "kill-buffer asks before ending it" (member fourth *terminals*))
+      (send-bytes #(3))
+      (run-shells-until (lambda () (not (shell-busy-p (terminal-shell fourth)))))
+      (send-string (format nil "exit~%"))
+      (check "when its shell exits, the tab closes and the one before it is shown"
+             (and (run-shells-until (lambda () (null (rest *tabs*))))
+                  (eq second *terminal*) (eq *pane* (tab-pane *tab*)))))
+
+    (run 'only-pane)
+    (check "only-pane closes the others and keeps their shells"
+           (and (equal (list *pane*) (tab-panes)) (= 3 (length *terminals*))))
+    (run 'kill-buffer)
+    (check "killing the buffer in the last pane shows another"
+           (and (not (member second *terminals*)) (member *terminal* (list first third))
+                (eq *terminal* (pane-terminal *pane*))))
+    (let ((text (open-terminal :shell nil :name "notes")))
+      (show-current-terminal)
+      (fit-to-window)
+      (feed-terminal (sb-ext:string-to-octets "only text"))
+      (send-string "ignored")
+      (serve-shells)
+      (update-screen)
+      (check "a buffer can hold text without a shell"
+             (and (eq text (buffer-named "notes")) (string= "only text" (row-text 0))))
+      (close-terminal text))
+    (let ((*smallest-pane* '(60 3)))
+      (run 'split-right)
+      (check "a pane that's too small isn't split"
+             (and (null (rest (tab-panes))) (search "too small" (first *messages*)))))
+    (mapc #'close-terminal *terminals*)
+    (serve-shells)
+    (check "closing the last buffer leaves no tabs, and quits"
+           (and (null *tabs*) (null *pane*) (null *terminal*) *quit*))))
+(dolist (name '(window-width window-height show-mouse-cursor)) (unadvise name 'test))
+
 ;;; The files
 
 (check "restore-functions loads every file, and undoes changes"

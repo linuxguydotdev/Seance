@@ -132,7 +132,7 @@ character that macOS puts on it.")
                (message "~A-" keys))
               (*read-key-function*
                (funcall (shiftf *read-key-function* nil) keys binding))
-              (binding (call-command binding))
+              (binding (let ((*this-key* keys)) (call-command binding)))
               ((or pending (member :super modifiers))
                (message "~A isn't bound to anything" keys))
               (t (send-key key :code code :modifiers modifiers :action action :text text))))))

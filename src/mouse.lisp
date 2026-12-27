@@ -1,5 +1,6 @@
-;;;; mouse.lisp — drag to select, wheel to scroll. A program that asks for the mouse
-;;;; gets it instead, unless Shift is held.
+;;;; mouse.lisp — click a pane or tab to go there, drag to select or to move the line
+;;;; between panes, wheel to scroll. A program that asks for the mouse gets it instead,
+;;;; unless Shift is held.
 
 (in-package :seance)
 
@@ -11,33 +12,72 @@
 (defvar *mouse-encoder* nil)
 (defvar *mouse-event* nil)
 
-(defun mouse-cell ()
+(defvar *mouse-pane* nil "The pane the mouse is in, or was in when a button went down.")
+(defvar *dragged-divider* nil "(split index) while a line between panes is being dragged.")
+
+(defun mouse-cell (x y)
+  "The (row column) of the current pane at the point X, Y, or the nearest one."
   (list (max 0 (min (1- (terminal-lines *terminal*))
-                   (floor (- (rl-mouse-y) *padding*) *cell-height*)))
+                    (floor (- y (row-y 0)) *cell-height*)))
         (max 0 (min (1- (terminal-columns *terminal*))
-                   (floor (- (rl-mouse-x) *padding*) *cell-width*)))))
+                    (floor (- x (column-x 0)) *cell-width*)))))
 
 (defun read-mouse ()
-  (let* ((cell (mouse-cell))
-         (moved (not (equal cell *mouse-cell*)))
-         (buttons (loop for (code name) in '((0 :left) (1 :right) (2 :middle))
-                        when (rl-mouse-down-p code) collect name))
-         (pressed (set-difference buttons *buttons*))
-         (released (set-difference *buttons* buttons))
-         (program-wants-it (and (plusp (vt:mouse-tracking-mode (terminal-handle *terminal*)))
-                                (not (member :shift (modifiers-down))))))
-    (setf *mouse-cell* cell *buttons* buttons)
+  (handle-mouse (rl-mouse-x) (rl-mouse-y)
+                (loop for (code name) in '((0 :left) (1 :right) (2 :middle))
+                      when (rl-mouse-down-p code) collect name)
+                (rl-mouse-wheel)))
+
+(defun handle-mouse (x y buttons wheel)
+  "The mouse goes through here on every frame. BUTTONS are the ones that are down."
+  (let ((pressed (set-difference buttons *buttons*))
+        (released (set-difference *buttons* buttons))
+        (divider (divider-at x y)))
+    (setf *buttons* buttons)
+    ;; While a button is down, the mouse belongs to the pane where it went down.
+    (when (or pressed (not (or buttons released)))
+      (setf *mouse-pane* (unless divider (pane-at x y))))
+    (when (member :left pressed)
+      (setf *dragged-divider* divider)
+      (when (< y (tab-bar-height)) (click-tab-bar x)))
+    (unless (member :left buttons) (setf *dragged-divider* nil))
+    (show-mouse-cursor (or *dragged-divider* divider))
+    (cond (*dragged-divider*
+           (destructuring-bind (split index &rest place) *dragged-divider*
+             (declare (ignore place))
+             (drag-divider split index x y)))
+          ((member *mouse-pane* (tab-panes))
+           (when pressed (select-pane *mouse-pane*))
+           (let* ((*pane* *mouse-pane*) (*terminal* (pane-terminal *pane*)))
+             (handle-pane-mouse (mouse-cell x y) pressed released wheel))))))
+
+(defvar *shown-mouse-cursor* 0)
+
+(defun show-mouse-cursor (divider)
+  "Show arrows while the mouse is on a DIVIDER, and the usual pointer otherwise."
+  (let ((cursor (cond ((null divider) 0)
+                      ((eq :right (split-direction (first divider))) 5)
+                      (t 6))))
+    (unless (= cursor *shown-mouse-cursor*)
+      (rl-set-mouse-cursor (setf *shown-mouse-cursor* cursor)))))
+
+(defun handle-pane-mouse (cell pressed released wheel)
+  "Give the mouse to the current pane. *BUTTONS* are the ones that are down."
+  (let ((moved (not (equal cell *mouse-cell*)))
+        (program-wants-it (and (plusp (vt:mouse-tracking-mode (terminal-handle *terminal*)))
+                               (not (member :shift (modifiers-down))))))
+    (setf *mouse-cell* cell)
     (cond (program-wants-it
            (dolist (button pressed) (send-mouse :press button))
            (dolist (button released) (send-mouse :release button))
-           (when (and moved (null pressed)) (send-mouse :motion (first buttons))))
+           (when (and moved (null pressed)) (send-mouse :motion (first *buttons*))))
           ((member :left pressed)
-           (setf (terminal-selection *terminal*) nil)
-           (when (< (rl-mouse-y) (bar-y)) (setf *drag-start* cell)))
-          ((and *drag-start* moved (member :left buttons))
+           (setf (terminal-selection *terminal*) nil
+                 *drag-start* cell))
+          ((and *drag-start* moved (member :left *buttons*))
            (setf (terminal-selection *terminal*) (list *drag-start* cell))))
-    (unless (member :left buttons) (setf *drag-start* nil))
-    (incf *wheel-remainder* (* *scroll-speed* (rl-mouse-wheel)))
+    (unless (member :left *buttons*) (setf *drag-start* nil))
+    (incf *wheel-remainder* (* *scroll-speed* wheel))
     (multiple-value-bind (rows remainder) (truncate *wheel-remainder*)
       (setf *wheel-remainder* remainder)
       (unless (zerop rows) (handle-wheel rows program-wants-it)))))

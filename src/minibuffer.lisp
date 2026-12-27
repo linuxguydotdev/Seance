@@ -83,7 +83,8 @@ OPTIONS are the other slots of a MINIBUFFER: :candidates, :describe, :history."
          (shown (subseq line (max 0 (- (length line) room))))
          (y (+ (bar-y) 2)))
     (draw-text shown *padding* y *foreground*)
-    (draw-rectangle (column-x (length shown)) y *cell-width* *cell-height* *cursor-color*)
+    (draw-rectangle (+ *padding* (* (length shown) *cell-width*)) y
+                    *cell-width* *cell-height* *cursor-color*)
     (draw-candidates)))
 
 (defun draw-candidates ()

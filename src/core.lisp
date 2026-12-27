@@ -93,6 +93,7 @@ arguments from a key, so make any arguments optional."
 
 (defvar *this-command* nil "The command that's running.")
 (defvar *last-command* nil "The command that ran before it.")
+(defvar *this-key* nil "The keys that ran it, such as \"s-1\", or NIL if it wasn't run from a key.")
 
 (defun call-command (name)
   (let ((*this-command* name))
@@ -166,6 +167,7 @@ arguments from a key, so make any arguments optional."
 
 (defvar *startup-hook* '() "Called once, when the window is open and the shell is running.")
 (defvar *output-hook* '() "Called with each vector of bytes the shell prints.")
+(defvar *close-hook* '() "Called with each terminal that closes, just before it's freed.")
 (defvar *frame-hook* '() "Called at the end of every frame, to draw on top.")
 
 (defmacro add-hook (hook function)

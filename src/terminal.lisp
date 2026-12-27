@@ -20,7 +20,14 @@
    (render-state :accessor terminal-render-state)
    (row-iterator :accessor terminal-row-iterator)
    (row-cells :accessor terminal-row-cells)
-   (shell :accessor terminal-shell)
+   (shell :initform nil :accessor terminal-shell
+          :documentation "NIL if the terminal only holds text that Lisp put there.")
+   (name :initarg :name :accessor terminal-name
+         :documentation "What the buffer is called. No two are the same.")
+   (renamed :initform nil :accessor terminal-renamed
+            :documentation "True once a person chose the name.")
+   (last-used :initform 0 :accessor terminal-last-used
+              :documentation "When it last was the current terminal.")
    (columns :initarg :columns :accessor terminal-columns)
    (lines :initarg :lines :accessor terminal-lines)
    (title :initform "" :accessor terminal-title
@@ -53,10 +60,27 @@
     (dotimes (i length) (setf (aref bytes i) (cffi:mem-aref data :uint8 i)))
     (send-bytes bytes)))
 
-(defun open-terminal (&key (columns *columns*) (lines *lines*))
-  "Start a shell in a new terminal and make it the current one."
-  (let ((terminal (make-instance 'terminal :columns columns :lines lines)))
-    (setf (terminal-shell terminal) (start-shell columns lines)
+(defun unique-terminal-name (name)
+  "NAME, or NAME<2> and so on if another terminal has it, like Emacs' buffer names."
+  (loop for number from 1
+        for candidate = (if (= number 1) name (format nil "~A<~D>" name number))
+        unless (find candidate *terminals* :key #'terminal-name :test #'string=)
+          return candidate))
+
+(defun terminal-label (&optional (terminal *terminal*))
+  "What to call TERMINAL on screen: the name a person gave it, or the title its
+program set, or the name it started with."
+  (if (or (terminal-renamed terminal) (string= (terminal-title terminal) ""))
+      (terminal-name terminal)
+      (terminal-title terminal)))
+
+(defun open-terminal (&key (columns *columns*) (lines *lines*) (shell t)
+                        (name (if shell (file-namestring *shell*) "text")))
+  "Start a shell in a new terminal and make it the current one. With :SHELL NIL
+there's no shell, only the text you give to FEED-TERMINAL."
+  (let ((terminal (make-instance 'terminal :columns columns :lines lines
+                                           :name (unique-terminal-name name))))
+    (setf (terminal-shell terminal) (when shell (start-shell columns lines))
           (terminal-handle terminal) (vt:terminal-new columns lines)
           (terminal-render-state terminal) (vt:render-state-new)
           (terminal-row-iterator terminal) (vt:row-iterator-new)
@@ -71,7 +95,8 @@
   "Hang up on TERMINAL's shell and forget it. Another one becomes current, if there is one."
   (when (member terminal *terminals*)
     (setf *terminals* (remove terminal *terminals*))
-    (stop-shell (terminal-shell terminal))
+    (when (terminal-shell terminal) (stop-shell (terminal-shell terminal)))
+    (run-hook *close-hook* terminal)
     (vt:row-cells-free (terminal-row-cells terminal))
     (vt:row-iterator-free (terminal-row-iterator terminal))
     (vt:render-state-free (terminal-render-state terminal))
@@ -97,8 +122,9 @@
         (terminal-lines *terminal*) lines)
   (vt:terminal-resize (terminal-handle *terminal*) columns lines
                       :cell-width cell-width :cell-height cell-height)
-  (resize-shell (terminal-shell *terminal*) columns lines
-                (* columns cell-width) (* lines cell-height))
+  (when (terminal-shell *terminal*)
+    (resize-shell (terminal-shell *terminal*) columns lines
+                  (* columns cell-width) (* lines cell-height)))
   (make-screen *terminal*))
 
 (defun feed-terminal (bytes)
@@ -109,10 +135,10 @@
 (defvar *last-activity* 0 "When the shell last printed something or a key was pressed.")
 
 (defun read-shell-output ()
-  "Take in what the shell has printed, for at most a few milliseconds so the
-window stays responsive. Return :EOF if the shell has exited."
+  "Take in what the shell has printed, for a few milliseconds at most, shared by all
+the shells, so the window stays responsive. Return :EOF if the shell has exited."
   (loop with shell = (terminal-shell *terminal*)
-        with deadline = (+ (now) 0.008d0)
+        with deadline = (+ (now) (/ 0.008d0 (max 1 (length *terminals*))))
         with any = nil
         for bytes = (read-shell shell)
         do (cond ((eq bytes :eof) (return :eof))
@@ -226,7 +252,8 @@ window stays responsive. Return :EOF if the shell has exited."
 
 (defun send-bytes (bytes)
   "Send BYTES to the shell, as if they'd been typed."
-  (write-shell (terminal-shell *terminal*) bytes))
+  (when (terminal-shell *terminal*)
+    (write-shell (terminal-shell *terminal*) bytes)))
 
 (defun send-string (text)
   "Type TEXT into the shell. End it with a newline (~%) to run it:

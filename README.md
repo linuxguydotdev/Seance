@@ -6,7 +6,7 @@ same package, with the same functions. libghostty-vt works out what the screen
 looks like. Everything else (the shell connection, drawing, keys, commands) is
 Lisp you can replace while the terminal runs.
 
-It's a prototype: one window, one shell. It needs an Apple Silicon Mac with SBCL,
+It's a prototype. It needs an Apple Silicon Mac with SBCL,
 Quicklisp, Zig and raylib (`brew install sbcl zig raylib`).
 
 ## Run it
@@ -18,7 +18,7 @@ windows on a program's main thread):
 ./seance
 ```
 
-Or build the app, below. Close either with Cmd-Q or by typing `exit`.
+Or build the app, below. Close either with Cmd-Q, or by typing `exit` in the last shell.
 
 Your configuration is `~/.config/seance/init.lisp`, for both. Seance makes it from
 the `init.lisp` in this folder the first time it starts, and Cmd-, opens it.
@@ -55,9 +55,38 @@ that aren't in this table go to the shell.
 | Cmd-= , Cmd-- | Bigger, smaller text |
 | Cmd-Up, Cmd-Down | Scroll (the wheel works too) |
 | Cmd-K | Clear |
-| Cmd-T | Next color theme |
+| Cmd-Shift-T | Next color theme |
 | Cmd-O | Open the last web address on screen (from `init.lisp`) |
 | Cmd-J then L | Run `ls -la` (from `init.lisp`) |
+
+## Buffers, panes and tabs
+
+A **buffer** is a shell and its screen. It runs until its shell ends, whether or not you
+can see it. A **pane** shows one buffer, like a window in Emacs, and you split a pane to
+get another. A **tab** is an arrangement of panes. Closing a pane or a tab leaves its
+buffers running, and Cmd-B gets them back.
+
+| Key | Does |
+|---|---|
+| Cmd-B | Switch this pane to another buffer. Type part of its name, program or folder. Return alone goes to the last one. |
+| Cmd-Left, Cmd-Right | Previous, next buffer in this pane |
+| Cmd-N | New shell in this pane |
+| Cmd-W | End this shell and close its pane. It asks first if a program is running. |
+| Cmd-D, Cmd-Shift-D | Split to the right, or down, with a new shell |
+| Cmd-Shift-W | Close this pane, but keep its shell |
+| Cmd-Shift-Return | Close the tab's other panes, but keep their shells |
+| Cmd-Option-arrows | Go to the pane in that direction |
+| Cmd-], Cmd-[ | Next, previous pane |
+| Cmd-T | New tab |
+| Cmd-1 to Cmd-9 | Go to that tab |
+| Cmd-Shift-], Cmd-Shift-[ | Next, previous tab |
+
+Click a pane or a tab to go there, and drag the line between two panes to resize them.
+Cmd-X also has `rename-buffer`, `rename-tab`, `close-tab` and `balance-panes`.
+
+When a shell ends, its panes close. The last pane shows another buffer instead, and when
+there are none left, Seance quits. A shell has one size, so a buffer that's in two panes
+is as big as the smaller one, and both scroll together.
 
 ## Change it while it runs
 
@@ -100,10 +129,14 @@ until you pick a restart.
 | Say something | `(message "~D files" 3)` |
 | Ask for a line of text | `(ask "Name: " (lambda (name) ...))` |
 | Make a command and bind it | `defcommand`, `define-key` |
+| Open things | `(split-pane :right)`, `(open-tab)`, `(open-terminal)`, `(new-buffer)` |
+| Find and show a buffer | `(show-terminal (buffer-named "logs"))`, `*terminals*`, `*tabs*`, `*pane*` |
+| Use a shell that isn't current | `(let ((*terminal* (buffer-named "logs"))) (send-string ...))` |
+| Make a buffer of text, without a shell | `(open-terminal :shell nil :name "notes")`, then `feed-terminal` |
 | Load a plugin | `(use-plugin :which-key)`, explained below |
 | Wrap a function | `(advise 'draw-cursor 'label (lambda (original) ...))`, `unadvise` |
-| Run code on events | `(add-hook *frame-hook* 'f)`, `*output-hook*`, `*startup-hook*` |
-| Draw | `draw-text`, `draw-rectangle`, `column-x`, `row-y` |
+| Run code on events | `(add-hook *frame-hook* 'f)`, `*output-hook*`, `*startup-hook*`, `*close-hook*` |
+| Draw | `draw-text`, `draw-rectangle`, `column-x`, `row-y` (in the current pane) |
 
 Commands are safe to call from Emacs. Wrap anything else that touches the terminal
 from there in `(with-lock ...)`, because libghostty-vt isn't thread-safe.
@@ -159,11 +192,14 @@ on the ones above it.
 | `terminal.lisp` | A shell and its screen, through libghostty-vt: text, cursor, selection, scrolling |
 | `theme.lisp` | Colors and themes |
 | `fonts.lisp` | Font settings, and turning characters into pictures |
+| `panes.lisp` | Dividing the window: panes, splits and tabs, their sizes, and the pane commands |
 | `draw.lisp` | Drawing the window: `draw-frame`, `draw-text`, `draw-cursor` |
 | `bar.lisp` | The bottom bar. `mode-line` is its text. |
 | `minibuffer.lisp` | The prompt in the bottom bar: `ask`, completion, history |
+| `buffers.lisp` | Naming, switching and ending buffers |
+| `tabs.lisp` | The tab commands, and the bar at the top |
 | `keys.lisp` | From a key press to a command, or to bytes for the shell |
-| `mouse.lisp` | Selecting, the wheel, and mouse reporting to programs |
+| `mouse.lisp` | Clicking panes and tabs, dragging the lines between panes, selecting, the wheel, and mouse reporting to programs |
 | `commands.lisp` | Everyday commands: copy, paste, text size, scroll, clear, Cmd-X |
 | `develop.lisp` | Commands for changing Seance: Cmd-E, find source, load init, restore, plugins, the Sly server |
 | `bindings.lisp` | The default keys, all in one place |
@@ -184,10 +220,10 @@ gets its own file, added to `seance.asd` above `bindings`. If only you want it, 
 goes in `~/.config/seance/init.lisp` instead.
 
 Everything about one shell and its screen is in a `terminal` object. `*terminal*` is
-the current one and `*terminals*` is all of them, so tabs and splits can be built
-with `open-terminal` and by binding `*terminal*`, like Emacs' current buffer.
+the current one, like Emacs' current buffer, and `*terminals*` is all of them. The
+current pane always shows `*terminal*`.
 
 ## Not there yet
 
-Tabs and splits, color emoji, ligatures, italics, the bell, images, searching the
+Color emoji, ligatures, italics, the bell, images, searching the
 scrollback, and changing the 16 ANSI colors.
