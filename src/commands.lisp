@@ -30,6 +30,32 @@
   "Make the text smaller."
   (setf *font-size* (max 8 (- *font-size* 2))))
 
+;;; Fonts
+
+(defun font-family-line (family)
+  "How one of FONT-FAMILIES is listed, with the weights it has."
+  (format nil "~32A ~12A ~:[       ~;italic ~]~{ ~D~}" (first family)
+          (if (fixed-width-family-p family) "fixed width" "")
+          (some #'font-face-italic (rest family))
+          (sort (remove-duplicates (mapcar #'font-face-weight (rest family))) #'<)))
+
+(defun use-font-family (family)
+  "Use FAMILY, one of FONT-FAMILIES, until Seance quits."
+  (setf *font* (first family) *bold-font* nil *italic-font* nil)
+  (message "To keep it, put this in init.lisp: (setf *font* ~S)" *font*))
+
+(defcommand search-fonts ()
+  "Search the installed font families, and use the one you choose."
+  (installed-fonts :again t)
+  (let ((families (font-families)))
+    (ask "Font: " 'use-font-family
+         :candidates (lambda (text)
+                       (let ((words (split-words text)))
+                         (remove-if-not (lambda (family)
+                                          (contains-words-p words (font-family-line family)))
+                                        families)))
+         :describe 'font-family-line)))
+
 (defcommand scroll-up ()
   "Look back half a screen."
   (scroll-view (- (floor (terminal-lines *terminal*) 2))))

@@ -1,4 +1,4 @@
-;;;; linux.lisp — what only Linux has: asking about programs and fonts, opening things, and
+;;;; linux.lisp — what only Linux has: asking about programs, opening things, and
 ;;;; getting a window from the Seance that's already running. mac.lisp has the same
 ;;;; functions for macOS.
 
@@ -15,29 +15,6 @@
 (defun open-with-system (what)
   "Open WHAT, a file or a web address, with the program that Linux has for it."
   (sb-ext:run-program "xdg-open" (list what) :search t :wait nil))
-
-;;; ---------------------------------------------------------------------------
-;;; Fonts
-
-(defun font-files (pattern &rest options)
-  "The files of the fonts that fontconfig picks for PATTERN, the best one first."
-  (reporting-errors ("Fonts")
-    (loop for line in (uiop:run-program
-                       `("fc-match" ,@options "-f" "%{color}|%{file}\\n" ,pattern)
-                       :output :lines)
-          for (color file) = (uiop:split-string line :max 2 :separator "|")
-          ;; Seance can't draw the ones with pictures in color, or in older formats.
-          when (and file (string/= color "True")
-                    (member (pathname-type file) '("ttf" "otf" "ttc" "otc")
-                            :test #'equalp))
-            collect file into files
-          finally (return (remove-duplicates files :test #'string= :from-end t)))))
-
-(defun system-fonts ()
-  "The font to start with, the bold one, and those for characters they don't have."
-  (let* ((all (font-files "monospace" "-s")) ; sorted, without those that add nothing
-         (font (or (first (font-files "monospace")) (first all))))
-    (values font (or (first (font-files "monospace:bold")) font) (remove font all :test #'equal))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Starting the app again asks the one that's running for a window, like emacsclient -c.

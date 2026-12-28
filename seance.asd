@@ -12,6 +12,7 @@
                (:file "window")       ; the window, events, clipboard and drawing, through SDL3
                (:file "theme")        ; colors and themes
                (:file "terminal")     ; a shell and its screen, through libghostty-vt
+               (:file "font-families") ; finding fonts by name
                (:file "fonts")        ; characters to pictures
                (:file "panes")        ; dividing the window: panes, splits and tabs
                (:file "draw")         ; the window

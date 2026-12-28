@@ -303,6 +303,47 @@ until you pick a restart.
 Commands are safe to call from Emacs. Wrap anything else that touches the terminal
 from there in `(with-lock ...)`, because libghostty-vt isn't thread-safe.
 
+## Fonts
+
+Name a font family in `init.lisp`, or point at a font file:
+
+```lisp
+(setf *font* "Menlo")                                  ; a family
+(setf *font* "JetBrains Mono Light")                   ; one style of it
+(setf *font* "~/Fonts/Mine-Regular.ttf")               ; a file
+```
+
+`search-fonts`, from Option-X, lists the families that are installed. Type part of a name, or
+`fixed` for the ones where all characters have the same width, which a terminal needs. Return
+uses the one you chose until you quit, and says what to put in `init.lisp` to keep it. The
+numbers after a family are the weights it has.
+
+Bold and italic text use those styles of the same family. If it has several weights, choose
+one for each, as a number from 100 to 900 or a name such as `:light` or `:semi-bold`. A family
+that doesn't have it uses its closest one:
+
+```lisp
+(setf *font-weight* :light)
+(setf *bold-weight* 600)
+(setf *italic-weight* 300)                             ; bold italic has *bold-weight*
+```
+
+They can also be from another family, and you can say where to look for characters that the
+font doesn't have:
+
+```lisp
+(setf *bold-font* "Menlo")                             ; its bold style, or a file
+(setf *italic-font* "Victor Mono")
+(setf *fallback-fonts* '("Apple Symbols" "Arial Unicode MS"))
+```
+
+If a font isn't there, the bottom bar says so, and Seance uses its default one.
+
+Programs choose between the styles with the usual SGR codes: 1 for bold, 3 for italic, and both
+for bold italic. The others work too: faint, underlined (also double, curly, dotted, dashed and
+in its own color), blinking, inverse, hidden, struck through and overlined. If you don't want
+text to blink, `(setf *blink-seconds* nil)`.
+
 ## Themes
 
 Seance comes with xterm's colors: `:xterm` is black on white, like xterm if you don't
@@ -457,6 +498,7 @@ on the ones above it.
 | `window.lisp` | Windows, `select-window` and what each has of its own, the clipboard, waiting for events, and drawing rectangles and pictures. The rest of Seance uses this, not SDL. |
 | `theme.lisp` | Colors and themes: `define-theme`, `use-theme` |
 | `terminal.lisp` | A shell and its screen, through libghostty-vt: text, cursor, selection, scrolling |
+| `font-families.lisp` | The installed fonts, and finding one by the name of its family, on macOS and Linux |
 | `fonts.lisp` | Font settings, and turning characters into pictures |
 | `panes.lisp` | Dividing the window: panes, splits and tabs, their sizes, and the pane commands |
 | `draw.lisp` | Drawing the window: `draw-frame`, `draw-text`, `draw-cursor` |
@@ -466,14 +508,14 @@ on the ones above it.
 | `tabs.lisp` | The tab commands, and the bar at the top |
 | `keys.lisp` | From a key press to a command, or to bytes for the shell |
 | `mouse.lisp` | Clicking panes and tabs, dragging the lines between panes, selecting, the wheel, and mouse reporting to programs |
-| `commands.lisp` | Everyday commands: copy, paste, text size, scroll, clear, Option-X |
+| `commands.lisp` | Everyday commands: copy, paste, text size, `search-fonts`, scroll, clear, Option-X |
 | `events.lisp` | What SDL says happened, passed on to `keys.lisp` and `mouse.lisp` |
 | `windows.lisp` | Opening, closing and going between windows, and the settings for that |
 | `develop.lisp` | Commands for changing Seance: Option-:, find source, load init, restore, plugins, the Sly server |
 | `help.lisp` | Option-H: looking up what's defined, and `show-help`, which puts it on screen |
 | `bindings.lisp` | The default keys, all in one place |
-| `mac.lisp` | What only macOS has: asking about programs and fonts, calling Objective-C, sharing keys with the menu bar, and the Dock icon |
-| `linux.lisp` | What only Linux has: the same about programs and fonts, and opening a window when you start it again |
+| `mac.lisp` | What only macOS has: asking about programs, calling Objective-C, sharing keys with the menu bar, and the Dock icon |
+| `linux.lisp` | What only Linux has: the same about programs, and opening a window when you start it again |
 | `main.lisp` | `start`, and the frame loop: input, the shells, and drawing every window |
 | `app.lisp` | Starting as an app, on either |
 
@@ -501,5 +543,5 @@ that there are several windows.
 
 ## Not there yet
 
-Color emoji, ligatures, italics, the bell, images, and searching the
+Color emoji, ligatures, the bell, images, and searching the
 scrollback.

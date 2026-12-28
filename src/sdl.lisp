@@ -137,7 +137,18 @@ type)...), such as (\"SDL_RenderLine\" sdl::render-line sdl:bool (renderer :poin
   ("SDL_SaveBMP" save-bmp bool (surface :pointer) (file :string))
   ;; fonts
   ("TTF_Init" ttf-init bool)
-  ("TTF_OpenFont" ttf-open-font :pointer (file :string) (size :float))
+  ("SDL_CreateProperties" create-properties :uint32)
+  ("SDL_DestroyProperties" destroy-properties :void (properties :uint32))
+  ("SDL_SetStringProperty" set-string-property bool
+   (properties :uint32) (name :string) (value :string))
+  ("SDL_SetNumberProperty" set-number-property bool
+   (properties :uint32) (name :string) (value :int64))
+  ("SDL_SetFloatProperty" set-float-property bool
+   (properties :uint32) (name :string) (value :float))
+  ("TTF_OpenFontWithProperties" ttf-open-font-with-properties :pointer (properties :uint32))
+  ("TTF_GetNumFontFaces" ttf-get-num-font-faces :int (font :pointer))
+  ("TTF_GetFontFamilyName" ttf-get-font-family-name :string (font :pointer))
+  ("TTF_GetFontStyleName" ttf-get-font-style-name :string (font :pointer))
   ("TTF_CloseFont" ttf-close-font :void (font :pointer))
   ("TTF_SetFontSize" ttf-set-font-size bool (font :pointer) (size :float))
   ("TTF_SetFontHinting" ttf-set-font-hinting :void (font :pointer) (hinting :int))

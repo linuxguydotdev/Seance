@@ -67,6 +67,7 @@ at 120 columns, and more if the window is wider or the text has many colors.")
   (foreground nil)         ; (r g b), or NIL for the default color
   (background nil)
   (flags 0 :type fixnum)   ; test against vt:+style-bold+ and friends
+  (underline-color nil)    ; (r g b), a number in *PALETTE*, or NIL for the text's color
   (width :narrow))         ; :narrow, :wide, :spacer-tail or :spacer-head
 
 
@@ -274,7 +275,23 @@ the shells, so the window stays responsive. Return :EOF if the shell has exited.
           (cell-width cell) (vt:cell-width cells)
           (cell-background cell) (vt:cell-background cells)
           (cell-foreground cell) (and styled (vt:cell-foreground cells))
-          (cell-flags cell) (if styled (vt:cell-style-flags cells) 0))))
+          (cell-flags cell) 0
+          (cell-underline-color cell) nil)
+    (when styled (update-cell-style cell cells))))
+
+(defun update-cell-style (cell cells)
+  "Fill in what SGR codes say about CELL, besides its colors."
+  ;; The binding has a function for the flags, but none for the underline's color.
+  (cffi:with-foreign-object (style '(:struct vt:style))
+    (vt::check (vt::%cell-get cells :style style))
+    (cffi:with-foreign-slots ((vt::flags vt::underline-tag vt::underline-r vt::underline-g
+                               vt::underline-b)
+                              style (:struct vt:style))
+      (setf (cell-flags cell) vt::flags
+            (cell-underline-color cell)
+            (case vt::underline-tag
+              (1 vt::underline-r)
+              (2 (list vt::underline-r vt::underline-g vt::underline-b)))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Asking about the screen

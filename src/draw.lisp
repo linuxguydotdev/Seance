@@ -22,22 +22,22 @@
   "Fill a rectangle with its top left corner at X, Y. ALPHA 0 is clear, 255 is solid."
   (quad x y width height 1 1 1 1 color alpha))
 
-(defun draw-character (character x y color &key bold (alpha 255))
+(defun draw-character (character x y color &key bold italic (alpha 255))
   "Draw CHARACTER in the cell whose top left corner is at X, Y."
-  (let ((glyph (find-glyph character bold)))
+  (let ((glyph (find-glyph character bold italic)))
     (when (and glyph (plusp (glyph-width glyph)))
       (quad (+ x (/ (glyph-left glyph) *scale*)) (+ y (/ (glyph-top glyph) *scale*))
             (/ (glyph-width glyph) *scale*) (/ (glyph-height glyph) *scale*)
             (glyph-x glyph) (glyph-y glyph) (glyph-width glyph) (glyph-height glyph)
             color alpha))))
 
-(defun draw-text (text x y color &key bold (alpha 255))
+(defun draw-text (text x y color &key bold italic (alpha 255))
   "Draw TEXT in the terminal's font, with its top left corner at X, Y."
   (loop for character across text
         for i from 0
         unless (char= character #\Space)
           do (draw-character character (+ x (* i *cell-width*)) y color
-                             :bold bold :alpha alpha)))
+                             :bold bold :italic italic :alpha alpha)))
 
 (defun draw-outline (x y width height color)
   (draw-rectangle x y width 1 color)
@@ -116,11 +116,47 @@ the window's own."
                                         background))))))
 
 (defun draw-cells ()
+  (redraw-blinking-text)
   (loop for row across (terminal-screen *terminal*)
         for y from 0
         do (loop for cell across row
                  for x from 0
                  do (draw-cell cell x y))))
+
+(defvar *blink-seconds* 0.5
+  "How long blinking text is shown, and then hidden. NIL doesn't let text blink.")
+
+(defun blinked-off-p ()
+  "Whether blinking text is hidden now."
+  (and *blink-seconds* (oddp (floor (now) *blink-seconds*))))
+
+(defun redraw-blinking-text ()
+  "Have the window drawn again when BLINKED-OFF-P changes, if *TERMINAL* shows text that blinks."
+  (when (and *blink-seconds*
+             (loop for row across (terminal-screen *terminal*)
+                     thereis (loop for cell across row
+                                     thereis (logtest (cell-flags cell) vt:+style-blink+))))
+    (redraw (- *blink-seconds* (mod (now) *blink-seconds*)))))
+
+(defun underline-color (cell)
+  "The color that a program gave CELL's underline, or NIL."
+  (let ((color (cell-underline-color cell)))
+    (if (integerp color) (aref *palette* color) color)))
+
+(defun draw-underline (kind x y color)
+  "Underline the cell at X, Y. KIND is the number after \"4:\" in its SGR code."
+  (let ((bottom (+ y *cell-height* -2)))
+    (flet ((line (from to height)
+             (draw-rectangle (+ x (* from *cell-width*)) (- bottom height)
+                             (* (- to from) *cell-width*) 1 color)))
+      (case kind
+        (2 (line 0 1 1) (line 0 1 -1))  ; double
+        (3 (loop for step below 8       ; curly: a wave as wide as the cell
+                 do (line (/ step 8) (/ (1+ step) 8) (sin (* 2 pi (/ (+ step 0.5) 8))))))
+        (4 (loop for step below 6 by 2  ; dotted
+                 do (line (/ step 6) (/ (1+ step) 6) 0)))
+        (5 (line 0 1/4 0) (line 3/4 1 0)) ; dashed: these join with the next cell's
+        (t (line 0 1 0))))))
 
 (defun draw-cell (cell column row)
   "Draw the text of CELL. Its background is already there."
@@ -128,6 +164,7 @@ the window's own."
         (flags (cell-flags cell))
         (cursor (and (solid-cursor-p) (terminal-cursor *terminal*))))
     (unless (or (logtest flags vt:+style-invisible+)
+                (and (logtest flags vt:+style-blink+) (blinked-off-p))
                 (and (zerop flags) (or (string= text "") (string= text " "))))
       (let ((color (cond ((and (eql column (first cursor)) (eql row (second cursor)))
                           (or *cursor-text-color* *background*)) ; on the cursor block
@@ -142,9 +179,13 @@ the window's own."
                          (<= #x200b (char-code character) #x200d)
                          (<= #xfe00 (char-code character) #xfe0f))
                 do (draw-character character x y color
-                                   :bold (logtest flags vt:+style-bold+)))
+                                   :bold (logtest flags vt:+style-bold+)
+                                   :italic (logtest flags vt:+style-italic+)))
         (when (logtest flags vt:+style-underline-mask+)
-          (draw-rectangle x (+ y *cell-height* -2) *cell-width* 1 color))
+          (draw-underline (ldb (byte 3 vt:+style-underline-shift+) flags) x y
+                          (or (underline-color cell) color)))
+        (when (logtest flags vt:+style-overline+)
+          (draw-rectangle x y *cell-width* 1 color))
         (when (logtest flags vt:+style-strikethrough+)
           (draw-rectangle x (+ y (/ *cell-height* 2)) *cell-width* 1 color))))))
 
