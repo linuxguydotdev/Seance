@@ -152,9 +152,13 @@ weight between two of those is between them here too, to the nearest 10."
                                 "/System/Library/Fonts/Supplemental/Arial Unicode.ttf")))
 
 #+darwin
-(defun core-text-key (name)
-  "The key called NAME, which Core Text has as a variable."
-  (cffi:mem-ref (cffi:foreign-symbol-pointer name) :pointer))
+(defun core-text-keys ()
+  "The names of the keys that CORE-TEXT-FACE uses, each with the key itself, which Core Text
+has as a variable. Finding one is slow, so do it once for all fonts."
+  (loop for name in '("kCTFontFamilyNameAttribute" "kCTFontStyleNameAttribute"
+                      "kCTFontURLAttribute" "kCTFontTraitsAttribute" "kCTFontSymbolicTrait"
+                      "kCTFontWeightTrait" "kCTFontWidthTrait")
+        collect (cons name (cffi:mem-ref (cffi:foreign-symbol-pointer name) :pointer))))
 
 #+darwin
 (defun core-text-string (function object &rest arguments)
@@ -165,12 +169,15 @@ weight between two of those is between them here too, to the nearest 10."
         (cffi:foreign-string-to-lisp buffer :encoding :utf-8)))))
 
 #+darwin
-(defun core-text-face (descriptor)
-  "The FONT-FACE for DESCRIPTOR, Core Text's description of a font. NIL if it isn't in a file."
-  (labels ((call-with-attribute (key function)
+(defun core-text-face (descriptor keys)
+  "The FONT-FACE for DESCRIPTOR, Core Text's description of a font. NIL if it isn't in a file.
+KEYS are the CORE-TEXT-KEYS. The weight is still Core Text's: see CONVERT-CORE-TEXT-WEIGHTS."
+  (labels ((key (name)
+             (rest (assoc name keys :test #'string=)))
+           (call-with-attribute (name function)
              (let ((value (cffi:foreign-funcall "CTFontDescriptorCopyAttribute"
                                                 :pointer descriptor
-                                                :pointer (core-text-key key) :pointer)))
+                                                :pointer (key name) :pointer)))
                (unwind-protect (funcall function value)
                  (unless (cffi:null-pointer-p value)
                    (cffi:foreign-funcall "CFRelease" :pointer value :void)))))
@@ -186,11 +193,11 @@ weight between two of those is between them here too, to the nearest 10."
                                   "CFURLGetFileSystemRepresentation" :pointer url
                                   sdl:bool t :pointer buffer :long size sdl:bool))
                                value))
-           (trait (traits key)
+           (trait (traits name)
              (let ((number (if (cffi:null-pointer-p traits)
                                traits
                                (cffi:foreign-funcall "CFDictionaryGetValue" :pointer traits
-                                                     :pointer (core-text-key key) :pointer))))
+                                                     :pointer (key name) :pointer))))
                (if (cffi:null-pointer-p number)
                    0
                    (cffi:with-foreign-object (value :double)
@@ -208,10 +215,28 @@ weight between two of those is between them here too, to the nearest 10."
              (make-font-face
               :family family :file file
               :style (call-with-attribute "kCTFontStyleNameAttribute" #'text)
-              :weight (convert-weight (trait traits "kCTFontWeightTrait")
-                                      '(-0.8 -0.6 -0.4 0 0.23 0.3 0.4 0.56 0.62))
+              :weight (trait traits "kCTFontWeightTrait")
               :width (trait traits "kCTFontWidthTrait")
               :italic (logbitp 0 bits) :fixed-width (logbitp 10 bits)))))))))
+
+(defun convert-core-text-weights (faces)
+  "Give FACES, which have Core Text's weights, ours. Returns FACES."
+  ;; Apple's own fonts and everyone else's have different scales: -0.4 is light in one, and
+  ;; extra light in the other. Apple's can also be installed by hand, such as SF Mono, but
+  ;; then its family has some weight that isn't on the other scale.
+  (let ((apples '()))
+    (flet ((apple-p (face)
+             (or (eql 0 (search "/System/" (font-face-file face)))
+                 (member (font-face-weight face) '(-0.8 0.23 0.56 0.62)
+                         :test (lambda (a b) (< (abs (- a b)) 0.001))))))
+      (dolist (face faces)
+        (when (apple-p face) (pushnew (font-face-family face) apples :test #'equal))))
+    (dolist (face faces faces)
+      (setf (font-face-weight face)
+            (convert-weight (font-face-weight face)
+                            (if (member (font-face-family face) apples :test #'equal)
+                                '(-0.8 -0.6 -0.4 0 0.23 0.3 0.4 0.56 0.62)
+                                '(-0.6 -0.4 -0.23 0 0.2 0.3 0.4 0.6 0.8)))))))
 
 #+darwin
 (defun read-installed-fonts ()
@@ -221,14 +246,17 @@ weight between two of those is between them here too, to the nearest 10."
     (let* ((collection (cffi:foreign-funcall "CTFontCollectionCreateFromAvailableFonts"
                                              :pointer (cffi:null-pointer) :pointer))
            (fonts (cffi:foreign-funcall "CTFontCollectionCreateMatchingFontDescriptors"
-                                        :pointer collection :pointer)))
+                                        :pointer collection :pointer))
+           (keys (core-text-keys)))
       (unwind-protect
            (unless (cffi:null-pointer-p fonts)
-             (loop for i below (cffi:foreign-funcall "CFArrayGetCount" :pointer fonts :long)
-                   for face = (core-text-face
-                               (cffi:foreign-funcall "CFArrayGetValueAtIndex" :pointer fonts
-                                                     :long i :pointer))
-                   when face collect face))
+             (convert-core-text-weights
+              (loop for i below (cffi:foreign-funcall "CFArrayGetCount" :pointer fonts :long)
+                    for face = (core-text-face
+                                (cffi:foreign-funcall "CFArrayGetValueAtIndex" :pointer fonts
+                                                      :long i :pointer)
+                                keys)
+                    when face collect face)))
         (cffi:foreign-funcall "CFRelease" :pointer collection :void)
         (unless (cffi:null-pointer-p fonts)
           (cffi:foreign-funcall "CFRelease" :pointer fonts :void))))))

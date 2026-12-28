@@ -857,6 +857,16 @@
               (mapcar (lambda (weight)
                         (convert-weight weight '(0 40 50 80 100 180 200 205 210)))
                       '(0 80 100 196 200 215))))
+(flet ((weights (file &rest weights)
+         (mapcar #'font-face-weight
+                 (convert-core-text-weights
+                  (loop for weight in weights
+                        collect (make-font-face :family "F" :file file :weight weight))))))
+  (check "macOS's weights for Apple's fonts and for others become ours"
+         (and (equal '(200 300 400 500 700 900)
+                     (weights "/Users/me/F.otf" -0.4d0 -0.23d0 0d0 0.2d0 0.4d0 0.8d0))
+              (equal '(300 400) (weights "/System/F.ttc" -0.4d0 0d0))
+              (equal '(300 500) (weights "/Library/Fonts/F.otf" -0.4d0 0.23d0)))))
 (check "font files are told from families"
        (and (every #'font-file-p '("/a/b" "~/x.ttf" "x.OTF" #p"x"))
             (notany #'font-file-p '("Menlo" "Fira Code" "M+ 1.0"))))
