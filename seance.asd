@@ -23,6 +23,7 @@
                (:file "mouse")        ; the mouse
                (:file "commands")     ; everyday commands, and Cmd-X
                (:file "events")       ; keys and the mouse, from SDL to keys and mouse
+               (:file "windows")      ; opening, closing and going between windows
                (:file "develop")      ; changing Seance while it runs
                (:file "help")         ; reading about all of it, after Cmd-H
                (:file "bindings")     ; the default keys

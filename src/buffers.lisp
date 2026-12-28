@@ -18,7 +18,7 @@
 (defun buffer-details (terminal)
   "What a buffer's shell is running, and where, and the title that set."
   (let ((shell (terminal-shell terminal)))
-    (format nil "~@[~A  ~]~@[~A  ~]~A"
+    (format nil "~:[~;ended  ~]~@[~A  ~]~@[~A  ~]~A" (terminal-ended terminal)
             (when shell (shell-program shell))
             (when shell (short-folder (shell-folder shell)))
             (terminal-title terminal))))
@@ -33,12 +33,14 @@
 
 (defun matching-buffers (text)
   "Buffers with every word of TEXT in their name, program, folder or title. The last
-one you used is first, and the current one is last."
+one you used is first. Those whose shell ended are near the end, and the current one is last."
   (let ((words (split-words text)))
     (remove-if-not (lambda (terminal)
                      (contains-words-p words (format nil "~A ~A" (terminal-name terminal)
                                                      (buffer-details terminal))))
-                   (append (other-terminals) (list *terminal*)))))
+                   (append (remove-if #'terminal-ended (other-terminals))
+                           (remove-if-not #'terminal-ended (other-terminals))
+                           (list *terminal*)))))
 
 (defcommand switch-buffer ()
   "Choose which buffer this pane shows."
@@ -51,9 +53,12 @@ one you used is first, and the current one is last."
                                 :lines (terminal-lines *terminal*))))
 
 (defun step-buffer (amount)
-  "Show the buffer AMOUNT places further, skipping those in the tab's other panes."
+  "Show the buffer AMOUNT places further, skipping those in the tab's other panes and those
+whose shell ended."
   (let ((choices (remove-if (lambda (terminal)
-                              (and (not (eq terminal *terminal*)) (terminal-shown-p terminal)))
+                              (and (not (eq terminal *terminal*))
+                                   (or (terminal-ended terminal)
+                                       (find terminal (tab-panes) :key #'pane-terminal))))
                             *terminals*)))
     (if (rest choices)
         (show-terminal (step-through *terminal* choices amount))

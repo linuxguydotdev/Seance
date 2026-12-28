@@ -13,7 +13,7 @@
              ("s-b" switch-buffer) ("s-w" kill-buffer)
              ("s-<left>" previous-buffer) ("s-<right>" next-buffer)
              ;; windows
-             ("s-n" new-window)
+             ("s-n" new-window) ("s-`" next-window)
              ;; panes
              ("s-d" split-right) ("s-D" split-down) ("s-W" close-pane)
              ("S-s-RET" only-pane) ("s-]" next-pane) ("s-[" previous-pane)
@@ -48,8 +48,8 @@
              ("TAB 1" select-tab) ("TAB 2" select-tab) ("TAB 3" select-tab)
              ("TAB 4" select-tab) ("TAB 5" select-tab) ("TAB 6" select-tab)
              ("TAB 7" select-tab) ("TAB 8" select-tab) ("TAB 9" select-tab)
-             ;; open and quit
-             ("o f" new-window) ("q q" quit))
+             ;; windows, which Doom calls frames, and quitting
+             ("o f" new-window) ("q f" close-window) ("q q" quit))
       do (define-key *leader-map* keys command))
 ;; The same keymap as after Cmd-H.
 (define-key *leader-map* "h" (lookup-key *global-map* "s-h"))

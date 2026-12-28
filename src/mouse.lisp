@@ -5,15 +5,15 @@
 (in-package :seance)
 
 (defvar *scroll-speed* 3 "Lines per notch of the wheel.")
-(defvar *wheel-remainder* 0.0)
-(defvar *buttons* '() "Mouse buttons that were down the last time the mouse did something.")
-(defvar *mouse-cell* nil "(row column) of the mouse the last time it did something.")
-(defvar *drag-start* nil "Where the left button went down.")
+(define-window-variable *wheel-remainder* 0.0 "Part of a line that the wheel has turned.")
+(define-window-variable *buttons* '() "Mouse buttons that were down the last time the mouse did something.")
+(define-window-variable *mouse-cell* nil "(row column) of the mouse the last time it did something.")
+(define-window-variable *drag-start* nil "Where the left button went down.")
 (defvar *mouse-encoder* nil)
 (defvar *mouse-event* nil)
 
-(defvar *mouse-pane* nil "The pane the mouse is in, or was in when a button went down.")
-(defvar *dragged-divider* nil "(split index) while a line between panes is being dragged.")
+(define-window-variable *mouse-pane* nil "The pane the mouse is in, or was in when a button went down.")
+(define-window-variable *dragged-divider* nil "(split index) while a line between panes is being dragged.")
 
 (defun mouse-cell (x y)
   "The (row column) of the current pane at the point X, Y, or the nearest one."

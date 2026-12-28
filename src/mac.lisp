@@ -34,3 +34,24 @@ menu item stays: Hide Seance still works from the menu."
                      (= (ash 1 20)      ; Cmd and nothing else
                         (objc-send :unsigned-long item "keyEquivalentModifierMask")))
             (objc-send :void item "setKeyEquivalent:" :pointer nothing)))))))
+
+;;; Clicking the icon in the Dock when there's no window
+
+(cffi:defcallback dock-icon-clicked sdl:bool
+    ((self :pointer) (selector :pointer) (application :pointer) (windows sdl:bool))
+  (declare (ignore self selector application windows))
+  (unless (open-windows) (run-in-frame-loop 'open-window))
+  t)
+
+(defun open-window-from-dock ()
+  "Teach SDL's application delegate what to do when the Dock icon is clicked."
+  (let* ((class (cffi:foreign-funcall "objc_getClass" :string "NSApplication" :pointer))
+         (delegate (objc-send :pointer (objc-send :pointer class "sharedApplication")
+                              "delegate")))
+    (cffi:foreign-funcall
+     "class_addMethod"
+     :pointer (cffi:foreign-funcall "object_getClass" :pointer delegate :pointer)
+     :pointer (cffi:foreign-funcall
+               "sel_registerName" :string "applicationShouldHandleReopen:hasVisibleWindows:"
+               :pointer)
+     :pointer (cffi:callback dock-icon-clicked) :string "B@:@B" sdl:bool)))

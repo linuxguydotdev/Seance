@@ -3,13 +3,14 @@
 ;;;; panes. So closing a pane or a tab leaves its buffers, and their shells, running.
 ;;;;
 ;;;; *PANE* is the current pane, and it always shows *TERMINAL*: change either with
-;;;; SELECT-PANE or SHOW-TERMINAL, or just set *TERMINAL*.
+;;;; SELECT-PANE or SHOW-TERMINAL, or just set *TERMINAL*. Each window has its own tabs and
+;;;; panes, and these variables hold the current window's.
 
 (in-package :seance)
 
-(defvar *tabs* '() "Every tab, from left to right.")
-(defvar *tab* nil "The tab that's shown.")
-(defvar *pane* nil "The current pane: the one that gets the keys, or the one being drawn.")
+(define-window-variable *tabs* '() "Every tab, from left to right.")
+(define-window-variable *tab* nil "The tab that's shown.")
+(define-window-variable *pane* nil "The current pane: the one that gets the keys, or the one being drawn.")
 
 (defvar *padding* 6 "Points between a pane's edge and its text.")
 (defvar *divider-width* 1 "Points between two panes.")
@@ -71,8 +72,11 @@
   (or (null *tab*) (eq *pane* (tab-pane *tab*))))
 
 (defun terminal-shown-p (terminal)
-  "Whether TERMINAL is in the tab you're looking at."
-  (find terminal (tab-panes) :key #'pane-terminal))
+  "Whether TERMINAL is in the tab that's shown, in any window."
+  (find terminal (append (tab-panes)
+                         (loop for window in (other-windows)
+                               append (tab-panes (window-value window '*tab*))))
+        :key #'pane-terminal))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Sizes
@@ -249,19 +253,25 @@ the only one there. The pane or tab before it becomes the current one."
 
 (defun other-terminal ()
   "The one to show instead of the current terminal, if possible one that isn't on
-screen already."
-  (let ((others (other-terminals)))
+screen already. A buffer whose shell ended doesn't count."
+  (let ((others (remove-if #'terminal-ended (other-terminals))))
     (or (find-if-not #'terminal-shown-p others) (first others))))
 
 (defun close-panes-of (terminal)
-  "Close the panes that show TERMINAL, which is closing. The last pane of all shows
-another buffer instead, if there is one."
-  (dolist (pane (all-panes))
-    (when (eq terminal (pane-terminal pane))
-      (let ((other (other-terminal)))
-        (if (or (rest (all-panes)) (null other))
-            (remove-pane pane)
-            (show-terminal other pane))))))
+  "Close the panes that show TERMINAL, which is closing, in every window. A window without
+panes closes too, but the last pane of the last window shows another buffer instead, if
+there is one."
+  (in-every-window
+    (let ((panes (all-panes)))
+      (dolist (pane panes)
+        (when (eq terminal (pane-terminal pane))
+          (let ((other (other-terminal)))
+            (if (or (rest (all-panes)) (other-windows) (null other))
+                (remove-pane pane)
+                (show-terminal other pane)))))
+      (when (and panes (null *tabs*) (other-windows))
+        (setf *terminal* nil)
+        (discard-window *window*)))))
 
 (add-hook *close-hook* 'close-panes-of)
 

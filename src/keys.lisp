@@ -44,7 +44,7 @@ character that macOS puts on it.")
 ;;; ---------------------------------------------------------------------------
 ;;; Reading the keyboard
 
-(defvar *typed-key* nil
+(define-window-variable *typed-key* nil
   "The key whose text comes next, as (code modifiers action), or :DONE if it was a command
 and any text that still comes for it doesn't count.")
 
@@ -82,9 +82,9 @@ and any text that still comes for it doesn't count.")
 ;;; ---------------------------------------------------------------------------
 ;;; Deciding what a key does
 
-(defvar *pending-keymap* nil "Set after the first key of a sequence such as s-j w.")
-(defvar *pending-keys* "")
-(defvar *read-key-function* nil "If set, it gets the next key sequence instead of running it.")
+(define-window-variable *pending-keymap* nil "Set after the first key of a sequence such as s-j w.")
+(define-window-variable *pending-keys* "" "Those keys, as text.")
+(define-window-variable *read-key-function* nil "If set, it gets the next key sequence instead of running it.")
 
 (defun handle-key (key &key code modifiers (action :press) text)
   "Every key goes through here. KEY is its Emacs spelling. TEXT is what it types."
@@ -110,6 +110,9 @@ and any text that still comes for it doesn't count.")
               ((or pending (member :super modifiers))
                (message "~A isn't bound to anything" keys))
               (*help* (message "Close help with q to type in the terminal"))
+              ((terminal-ended *terminal*)
+               (message "The shell in this buffer has ended~@[. ~A forgets it~]"
+                        (where-is 'kill-buffer)))
               (t (send-key key :code code :modifiers modifiers :action action :text text))))))
 
 (defvar *key-encoder* nil)

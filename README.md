@@ -72,6 +72,7 @@ Emacs. Press it, let go, and then type one of these:
 | Tab then N, D, R | New tab, close tab, rename tab |
 | Tab then 1 to 9, ], [ | Go to that tab, the next, the previous |
 | O then F | New window |
+| Q then F | Close this window |
 | H and a letter | Help, as after Cmd-H |
 | : and ; | Run a command by name, evaluate Lisp |
 | Q then Q | Close Seance |
@@ -83,11 +84,11 @@ If another app has Option-Space, choose another key in `init.lisp`, and add your
 (define-key *leader-map* "o l" 'open-link)
 ```
 
-## Buffers, panes and tabs
+## Buffers, panes, tabs and windows
 
 A **buffer** is a shell and its screen. It runs until its shell ends, whether or not you
 can see it. A **pane** shows one buffer, like a window in Emacs, and you split a pane to
-get another. A **tab** is an arrangement of panes. Closing a pane or a tab leaves its
+get another. A **tab** is an arrangement of panes, and a **window** has tabs. Closing a pane or a tab leaves its
 buffers running, and Cmd-B gets them back.
 
 | Key | Does |
@@ -95,6 +96,7 @@ buffers running, and Cmd-B gets them back.
 | Cmd-B | Switch this pane to another buffer. Type part of its name, program or folder. Return alone goes to the last one. |
 | Cmd-Left, Cmd-Right | Previous, next buffer in this pane |
 | Cmd-N | New window |
+| Cmd-` | Next window |
 | Cmd-W | End this shell and close its pane. It asks first if a program is running. |
 | Cmd-D, Cmd-Shift-D | Split to the right, or down, with a new shell |
 | Cmd-Shift-W | Close this pane, but keep its shell |
@@ -109,13 +111,24 @@ Click a pane or a tab to go there, and drag the line between two panes to resize
 Option-X also has `new-buffer`, for a new shell in this pane, and `rename-buffer`, `rename-tab`,
 `close-tab` and `balance-panes`.
 
-When a shell ends, its panes close. The last pane shows another buffer instead, and when
-there are none left, Seance quits. A shell has one size, so a buffer that's in two panes
-is as big as the smaller one, and both scroll together.
+When a shell ends, its panes close, and so does a window that has none left. The last pane
+of the last window shows another buffer instead, and when there are none left, Seance
+quits. A shell has one size, so a buffer that's in two panes or windows is as big as the
+smaller one, and both scroll together.
 
-For now each window is a Seance of its own. So a window has its own buffers, tabs and icon
-in the Dock, Cmd-Q quits only that one, and a change you make with Option-: stays in it.
-Emacs connects to each on its own port.
+All windows belong to one Seance. They share its buffers, so Cmd-B can show any of them in
+any window, and also your settings, the keys, and what you change with Option-: or from
+Emacs. Each has its own tabs, panes, prompt and help. Cmd-Q quits all of it.
+
+Closing a window ends the shells in it, except those that another window also shows. It asks
+first if a program is running. You can still read what was in them: Cmd-B lists the last 20
+as "ended". Closing the last window quits. To change that, put these in `init.lisp`:
+
+```lisp
+(setf *close-window-ends-shells* nil)   ; keep them running, and get them back with Cmd-B
+(setf *quit-with-last-window* nil)      ; the Dock icon opens a window again
+(setf *ended-buffers* 50)
+```
 
 ## Help
 
@@ -200,6 +213,8 @@ until you pick a restart.
 | Make a buffer of text, without a shell | `(open-terminal :shell nil :name "notes")`, then `feed-terminal` |
 | Load a plugin | `(use-plugin :which-key)`, explained below |
 | Wrap a function | `(advise 'draw-cursor 'label (lambda (original) ...))`, `unadvise` |
+| Use another window | `*windows*`, `(with-window window ...)`, `(in-every-window ...)`, `(window-value window '*tab*)` |
+| Open or close one | `(new-window)`, `(new-window (buffer-named "logs"))`, `(close-window)` |
 | Run code on events | `(add-hook *frame-hook* 'f)`, `*output-hook*`, `*startup-hook*`, `*close-hook*` |
 | Show a page of text | `(show-help (format nil "Title~2%  Text"))` |
 | Draw | `draw-text`, `draw-rectangle`, `column-x`, `row-y` (in the current pane) |
@@ -286,6 +301,9 @@ To write one:
 
 - Start each Lisp file with `(in-package :seance)`, and names with the plugin's name.
 - Use `defvar` for settings, so loading it again keeps what you set.
+- If a value should be different in each window, use `define-window-variable` instead of
+  `defvar`. `*frame-hook*` runs once for each window, so what it remembers from one frame to
+  the next usually is.
 - Add functions to hooks by name, `'my-function`, so loading it again doesn't add them twice.
 - A library in `:depends-on` has to be installed already. Seance doesn't download any.
 - Keep the files next to the `.asd` file. `find-function` takes `src/draw.lisp` for Seance's own.
@@ -339,7 +357,7 @@ on the ones above it.
 | `sdl.lisp` | The C functions of SDL3 and SDL3_ttf, as `sdl:...`, and what's in SDL's events |
 | `pty.lisp` | Starting a shell, reading from it and writing to it |
 | `core.lisp` | What everything's built with: `defcommand`, keymaps, hooks, `advise`, `message`, errors, the lock |
-| `window.lisp` | The window, the clipboard, waiting for events, and drawing rectangles and pictures. The rest of Seance uses this, not SDL. |
+| `window.lisp` | Windows, `select-window` and what each has of its own, the clipboard, waiting for events, and drawing rectangles and pictures. The rest of Seance uses this, not SDL. |
 | `theme.lisp` | Colors and themes: `define-theme`, `use-theme` |
 | `terminal.lisp` | A shell and its screen, through libghostty-vt: text, cursor, selection, scrolling |
 | `fonts.lisp` | Font settings, and turning characters into pictures |
@@ -353,11 +371,12 @@ on the ones above it.
 | `mouse.lisp` | Clicking panes and tabs, dragging the lines between panes, selecting, the wheel, and mouse reporting to programs |
 | `commands.lisp` | Everyday commands: copy, paste, text size, scroll, clear, Option-X |
 | `events.lisp` | What SDL says happened, passed on to `keys.lisp` and `mouse.lisp` |
+| `windows.lisp` | Opening, closing and going between windows, and the settings for that |
 | `develop.lisp` | Commands for changing Seance: Option-:, find source, load init, restore, plugins, the Sly server |
 | `help.lisp` | Cmd-H: looking up what's defined, and `show-help`, which puts it on screen |
 | `bindings.lisp` | The default keys, all in one place |
-| `mac.lisp` | What only macOS has: calling Objective-C, and taking keys back from the menu bar |
-| `main.lisp` | `start`, the frame loop, `new-window`, and the window's size and place |
+| `mac.lisp` | What only macOS has: calling Objective-C, taking keys back from the menu bar, and the Dock icon |
+| `main.lisp` | `start`, and the frame loop: input, the shells, and drawing every window |
 | `app.lisp` | Starting inside `Seance.app` |
 
 | Elsewhere | |
@@ -376,6 +395,11 @@ goes in `~/.config/seance/init.lisp` instead.
 Everything about one shell and its screen is in a `terminal` object. `*terminal*` is
 the current one, like Emacs' current buffer, and `*terminals*` is all of them. The
 current pane always shows `*terminal*`.
+
+It's the same with windows: `*window*` is the current one, and `*tabs*`, `*pane*`,
+`*terminal*`, `*help*` and other window variables hold what's in it. They're ordinary
+variables, and `select-window` swaps all of them at once. So most code doesn't have to know
+that there are several windows.
 
 ## Not there yet
 

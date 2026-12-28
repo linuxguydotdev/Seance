@@ -53,17 +53,6 @@
                                    (all-good binding)
                                    (member binding *commands*)))))
          (all-good *global-map*)))
-(check "a new window starts this Seance's own script, and is told its place"
-       (let ((command (new-window-command "10 -20")))
-         (and (member "SEANCE_WINDOW_PLACE=10 -20" command :test #'string=)
-              (probe-file (first (last command))))))
-(check "in the app, a new window opens another copy of the app"
-       (let ((command (let ((*in-app* t)
-                            (*seance-directory* #p"/A/Seance.app/Contents/Resources/"))
-                        (new-window-command "10 20"))))
-         (and (equal '("/usr/bin/open" "-n") (subseq command 0 2))
-              (string= "/A/Seance.app/Contents/Resources/../../" (first (last command))))))
-(check "a window's place is read as numbers" (equal '(10 -20 3) (integers-in "10 -20 3.5 ")))
 (check "commands are found by part of their name"
        (member 'scroll-up (matching-commands "up scr")))
 (check "a failing command is reported, not signaled"
@@ -554,6 +543,124 @@
     (check "closing the last buffer leaves no tabs, and quits"
            (and (null *tabs*) (null *pane*) (null *terminal*) *quit*))))
 (dolist (name '(window-width window-height show-mouse-cursor)) (unadvise name 'test))
+
+;;; Several windows. These aren't on the desktop, so they only have their variables.
+
+(defvar *test-count* 0)
+(define-window-variable *test-variable* (incf *test-count*) "Different in each window.")
+
+(advise 'window-width 'test (lambda (original) (declare (ignore original)) 1000))
+(advise 'window-height 'test (lambda (original) (declare (ignore original))
+                               (if (eq *window* (first *windows*)) 624 424)))
+(setf *quit* nil)
+
+(let ((one (make-instance 'window :id 1)) (two (make-instance 'window :id 2)))
+  (flet ((open-test-window (window &optional terminal)
+           (setf *windows* (append *windows* (list window)))
+           (select-window window)
+           (setf *cell-width* 10 *cell-height* 20)
+           (if terminal (setf *terminal* terminal) (open-terminal))
+           (show-current-terminal)
+           (fit-to-window)
+           *terminal*)
+         (settle () (do-frame-loop-work) (serve-shells) (do-frame-loop-work)))
+    (message "Before the first window")
+    (let* ((a (open-test-window one))
+           (value *test-variable*)
+           (b (open-test-window two)))
+      (check "each window has its own tabs, pane, terminal and variables"
+             (and (eq b *terminal*) (equal (list *tab*) *tabs*) (/= value *test-variable*)
+                  (eq a (window-value one '*terminal*))
+                  (with-window one (and (eq a *terminal*) (eql value *test-variable*)
+                                        (eq a (pane-terminal *pane*))))
+                  (eq two *window*)))
+      (check "windows share their buffers" (equal (list a b) *terminals*))
+      (check "a message shows only in the window it's for"
+             (progn (message "In two")
+                    (and (string= "In two" (current-message))
+                         (with-window one
+                           (string= "Before the first window" (current-message))))))
+      (call-command 'switch-buffer)
+      (check "a prompt opens in one window"
+             (and *minibuffer* (with-window one (null *minibuffer*))))
+      (handle-key "ESC")
+      (cffi:with-foreign-object (event :uint8 128)
+        (flet ((send (type window)
+                 (dotimes (i 128) (setf (cffi:mem-aref event :uint8 i) 0))
+                 (setf (cffi:mem-ref event :uint32 0) type
+                       (cffi:mem-ref event :uint32 16) window)
+                 (handle-event event)))
+          (send sdl:+mouse-motion+ 1)
+          (check "moving the mouse over a window doesn't make it the current one"
+                 (eq two *window*))
+          (send sdl:+window-focus-gained+ 1)
+          (check "a window that gets the keyboard does" (and (eq one *window*)
+                                                             (window-focused one)))
+          (send sdl:+window-focus-gained+ 99)
+          (check "events of a window that's gone are ignored" (eq one *window*))
+          (send sdl:+window-focus-gained+ 2)))
+      (show-terminal a)
+      (fit-to-window)
+      (check "a buffer in two windows fits both"
+             (and (= 98 (terminal-columns a)) (= 19 (terminal-lines a)) (terminal-shown-p a)))
+      (check "closing a window leaves a shell that another one shows"
+             (progn (call-command 'close-window)
+                    (settle)
+                    (and (eq one *window*) (equal (list one) *windows*) (terminal-shell a)
+                         (terminal-shell b)))))
+    (let* ((two (make-instance 'window :id 3))
+           (c (open-test-window two)))
+      (feed-terminal (sb-ext:string-to-octets "remember"))
+      (update-screen)
+      (call-command 'close-window)
+      (settle)
+      (check "closing a window ends its shells and keeps their text"
+             (and (null (terminal-shell c)) (terminal-ended c) (member c *terminals*)
+                  (let ((*terminal* c)) (on-screen-p "remember")) (not *quit*)))
+      (check "an ended buffer is listed after the running ones"
+             (let ((listed (matching-buffers "")))
+               (and (eq c (nth (- (length listed) 2) listed))
+                    (search "ended" (buffer-line c))))))
+    (let ((*close-window-ends-shells* nil)
+          (d (open-test-window (make-instance 'window :id 4))))
+      (call-command 'close-window)
+      (settle)
+      (check "a setting keeps the shells running" (terminal-shell d)))
+    (let ((e (open-test-window (make-instance 'window :id 5))))
+      (send-string (format nil "sleep 60~%"))
+      (run-shells-until (lambda () (shell-busy-p (terminal-shell e))))
+      (call-command 'close-window)
+      (check "closing a window asks first if a program is running"
+             (and *minibuffer* (search "1 shell here is" (minibuffer-prompt *minibuffer*))
+                  (terminal-shell e)))
+      (minibuffer-insert "y")
+      (minibuffer-submit)
+      (settle)
+      (check "and ends it if you say yes"
+             (and (null (terminal-shell e)) (equal (list one) *windows*))))
+    (let ((f (open-test-window (make-instance 'window :id 6))))
+      (close-terminal f)
+      (settle)
+      (check "a window closes when its last shell exits" (equal (list one) *windows*)))
+    (let ((*ended-buffers* 1))
+      (end-terminal (open-terminal))
+      (check "only so many ended buffers are kept"
+             (= 1 (count-if #'terminal-ended *terminals*))))
+    (setf *terminal* (first (running-terminals)))
+    (show-current-terminal)
+    (let ((*quit-with-last-window* nil))
+      (call-command 'close-window)
+      (settle)
+      (check "Seance can stay open without a window"
+             (and (null *windows*) (null *window*) (null *terminal*) (not *quit*)))
+      (open-test-window one))
+    (mapc #'close-terminal (running-terminals))
+    (settle)
+    (check "when only ended buffers are left, Seance quits" *quit*)
+    (select-window nil)
+    (setf *windows* '())
+    (mapc #'close-terminal *terminals*)))
+(dolist (name '(window-width window-height)) (unadvise name 'test))
 
 ;;; The files
 

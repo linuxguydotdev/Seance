@@ -7,7 +7,8 @@
 
 (in-package :seance)
 
-(defvar *terminal* nil "The current terminal: the one that's shown and gets the keys.")
+(define-window-variable *terminal* nil
+  "The current terminal: the one that's shown in the current window and gets its keys.")
 (defvar *terminals* '() "Every open terminal. Their shells all keep running.")
 
 (defvar *columns* 100 "How many cells wide the window is when it opens.")
@@ -30,6 +31,8 @@
             :documentation "True once a person chose the name.")
    (last-used :initform 0 :accessor terminal-last-used
               :documentation "When it last was the current terminal.")
+   (ended :initform nil :accessor terminal-ended
+          :documentation "NIL, or when its shell was ended while its text was kept to read.")
    (columns :initarg :columns :accessor terminal-columns)
    (lines :initarg :lines :accessor terminal-lines)
    (title :initform "" :accessor terminal-title
@@ -116,6 +119,20 @@ there's no shell, only the text you give to FEED-TERMINAL."
     (vt:terminal-free (terminal-handle terminal))
     (when (eq terminal *terminal*)
       (setf *terminal* (first *terminals*)))))
+
+(defvar *ended-buffers* 20
+  "How many buffers to keep to read after closing a window ended their shells.")
+
+(defun end-terminal (terminal)
+  "Hang up on TERMINAL's shell, but keep its text. The oldest such terminals are forgotten
+when there are more than *ENDED-BUFFERS*."
+  (when (terminal-shell terminal)
+    (stop-shell (terminal-shell terminal))
+    (setf (terminal-shell terminal) nil
+          (terminal-ended terminal) (now)
+          (terminal-selection terminal) nil)
+    (let ((ended (sort (remove-if-not #'terminal-ended *terminals*) #'> :key #'terminal-ended)))
+      (mapc #'close-terminal (nthcdr *ended-buffers* ended)))))
 
 (defun make-screen (terminal)
   "Give TERMINAL blank cells, to be filled in by UPDATE-SCREEN."

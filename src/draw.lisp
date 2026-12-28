@@ -126,7 +126,7 @@ the window's own."
   "Draw the text of CELL. Its background is already there."
   (let ((text (cell-text cell))
         (flags (cell-flags cell))
-        (cursor (and (selected-pane-p) (terminal-cursor *terminal*))))
+        (cursor (and (solid-cursor-p) (terminal-cursor *terminal*))))
     (unless (or (logtest flags vt:+style-invisible+)
                 (and (zerop flags) (or (string= text "") (string= text " "))))
       (let ((color (cond ((and (eql column (first cursor)) (eql row (second cursor)))
@@ -154,10 +154,14 @@ the window's own."
           do (draw-rectangle (column-x start) (row-y row) (* *cell-width* (- end start))
                              *cell-height* *selection-color*))))
 
+(defun solid-cursor-p ()
+  "Whether the keys you press go to *PANE*. If not, its cursor is an outline."
+  (and (selected-pane-p) (or (null *window*) (window-focused *window*))))
+
 (defun draw-cursor ()
   (when (terminal-cursor *terminal*)
     (destructuring-bind (column row) (terminal-cursor *terminal*)
-      (if (selected-pane-p)
+      (if (solid-cursor-p)
           (draw-rectangle (column-x column) (row-y row) *cell-width* *cell-height*
                           *cursor-color*)
           (draw-outline (column-x column) (row-y row) *cell-width* *cell-height*

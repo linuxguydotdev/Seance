@@ -76,6 +76,9 @@ type)...), such as (\"SDL_RenderLine\" sdl::render-line sdl:bool (renderer :poin
   ("SDL_CreateWindow" create-window :pointer
    (title :string) (width :int) (height :int) (flags :uint64))
   ("SDL_DestroyWindow" destroy-window :void (window :pointer))
+  ("SDL_ShowWindow" show-window bool (window :pointer))
+  ("SDL_RaiseWindow" raise-window bool (window :pointer))
+  ("SDL_GetWindowFlags" get-window-flags :uint64 (window :pointer))
   ("SDL_GetWindowID" get-window-id :uint32 (window :pointer))
   ("SDL_GetWindowProperties" get-window-properties :uint32 (window :pointer))
   ("SDL_GetPointerProperty" get-pointer-property :pointer
@@ -152,13 +155,19 @@ type)...), such as (\"SDL_RenderLine\" sdl::render-line sdl:bool (renderer :poin
   +init-video+ #x20
   +window-resizable+ #x20
   +window-high-pixel-density+ #x2000
+  +window-occluded+ #x4
+  +window-hidden+ #x8
+  +window-minimized+ #x40
   +pixels-rgba+ #x16762004              ; bytes in the order red, green, blue, alpha
   +blend+ 1
   +nearest+ 0
   +hinting-none+ 3
   ;; what happened, in an event
   +quit+ #x100
+  +window-first+ #x202                  ; about a window, from here to +mouse-wheel+
   +window-exposed+ #x204
+  +window-focus-gained+ #x20e
+  +window-focus-lost+ #x20f
   +window-close-requested+ #x210
   +key-down+ #x300
   +key-up+ #x301

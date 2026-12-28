@@ -29,21 +29,99 @@
 ;;; Windows
 
 (defclass window ()
-  ((handle :initarg :handle :accessor window-handle
+  ((handle :initform nil :initarg :handle :accessor window-handle
            :documentation "SDL's pointer to the window, for sdl: functions.")
-   (renderer :initarg :renderer :accessor window-renderer
+   (renderer :initform nil :initarg :renderer :accessor window-renderer
              :documentation "SDL's pointer to what draws in it, for sdl: functions.")
+   (id :initform nil :initarg :id :accessor window-id
+       :documentation "SDL's number for it, which is in events.")
    (width :initform 0 :accessor window-points-wide)
    (height :initform 0 :accessor window-points-tall)
    (title :initform nil :accessor window-title)
-   (cursor :initform :arrow :accessor window-mouse-cursor))
+   (focused :initform nil :accessor window-focused
+            :documentation "True while it gets the keys you press.")
+   (closing :initform nil :accessor window-closing
+            :documentation "True once it's on its way out. See DISCARD-WINDOW.")
+   (variables :initform '() :accessor window-variables
+              :documentation "(name . value) of each window variable, from when it was last
+the current window."))
   (:documentation "A window on the desktop."))
 
-(defvar *window* nil "The window, or NIL while there isn't one.")
-(defvar *scale* 1.0 "Pixels per point: 2 on a Retina screen.")
+(defvar *windows* '() "Every window, the oldest first.")
+(defvar *window* nil
+  "The current window, or NIL while there isn't one. That's the one you're using, or the one
+being drawn. Change it with SELECT-WINDOW.")
+
+(define-window-variable *scale* 1.0 "Pixels per point: 2 on a Retina screen.")
 
 (defun window-width () "In points." (if *window* (window-points-wide *window*) 0))
 (defun window-height () "In points." (if *window* (window-points-tall *window*) 0))
+
+(defun select-window (window)
+  "Make WINDOW the current one: put away the window variables of the last one, and bring out
+its own. This doesn't bring it to the front. FOCUS-WINDOW does."
+  (unless (eq window *window*)
+    (draw-now)
+    (let ((first (null *window*)))      ; it takes over what's there, such as messages
+      (when *window*
+        (setf (window-variables *window*)
+              (loop for (name) in *window-variables* collect (cons name (symbol-value name)))))
+      (setf *window* window)
+      (unless (and window first)
+        (let ((values (when window (window-variables window))))
+          (loop for (name . function) in *window-variables*
+                for value = (assoc name values)
+                do (setf (symbol-value name)
+                         (if value (cdr value) (funcall function))))))))
+  window)
+
+(defun window-value (window name)
+  "What the window variable NAME holds in WINDOW, such as (window-value window '*tab*)."
+  (if (eq window *window*)
+      (symbol-value name)
+      (cdr (assoc name (window-variables window)))))
+
+(defmacro with-window (window &body body)
+  "Run BODY with WINDOW as the current one, and then go back, unless BODY went to another."
+  `(call-with-window ,window (lambda () ,@body)))
+
+(defun call-with-window (window function)
+  (let ((before *window*))
+    (if (eq window before)
+        (funcall function)
+        (unwind-protect (progn (select-window window) (funcall function))
+          (when (and (eq *window* window) (member before *windows*))
+            (select-window before))))))
+
+(defun open-windows ()
+  "Every window that isn't closing."
+  (remove-if #'window-closing *windows*))
+
+(defun other-windows ()
+  "Every open window but the current one."
+  (remove *window* (open-windows)))
+
+(defmacro in-every-window (&body body)
+  "Run BODY in each open window in turn, as the current one."
+  `(call-in-every-window (lambda () ,@body)))
+
+(defun call-in-every-window (function)
+  (if *windows*
+      (dolist (window (open-windows)) (with-window window (funcall function)))
+      (funcall function)))              ; before the first one opens
+
+(defvar *frame-loop-work* '() "Functions for the frame loop to call, the last one first.")
+
+(defun run-in-frame-loop (function)
+  "Call FUNCTION soon, on the main thread, between frames. Windows can only be opened and
+closed there, and commands also run on Sly's thread."
+  (with-lock (push function *frame-loop-work*))
+  nil)
+
+(defun do-frame-loop-work ()
+  (loop while *frame-loop-work*
+        do (dolist (function (reverse (shiftf *frame-loop-work* '())))
+             (reporting-errors ("Window") (funcall function)))))
 
 (defvar *event* nil "Where SDL writes the next event.")
 
@@ -55,6 +133,8 @@
                               ;; Holding a key repeats it, instead of offering accents.
                               ("SDL_MAC_PRESS_AND_HOLD" "0")
                               ("SDL_MAC_SCROLL_MOMENTUM" "1")
+                              ;; *QUIT-WITH-LAST-WINDOW* decides that.
+                              ("SDL_QUIT_ON_LAST_WINDOW_CLOSE" "0")
                               ("SDL_APP_NAME" "Seance"))
         do (sdl:set-hint name value))
   (sdl:set-main-ready)
@@ -64,26 +144,56 @@
   (unless *event* (setf *event* (cffi:foreign-alloc :uint8 :count 128)))
   (sdl:add-event-watch (cffi:callback event-watch) (cffi:null-pointer)))
 
-(defun open-window (title width height)
-  "Open a window of WIDTH by HEIGHT points, and make it *WINDOW*."
+(defun make-window (title width height)
+  "Make a window of WIDTH by HEIGHT points, and make it the current one. It stays hidden
+until SHOW-WINDOW. OPEN-WINDOW, in windows.lisp, also puts a terminal in it."
   (let* ((handle (sdl-check (sdl:create-window title width height
                                                (logior sdl:+window-resizable+
+                                                       sdl:+window-hidden+
                                                        sdl:+window-high-pixel-density+))))
-         (renderer (sdl-check (sdl:create-renderer handle (cffi:null-pointer)))))
+         (renderer (sdl-check (sdl:create-renderer handle (cffi:null-pointer))))
+         (window (make-instance 'window :handle handle :renderer renderer
+                                        :id (sdl:get-window-id handle))))
     ;; The frame loop keeps the time. Waiting for the screen here would add up when
     ;; there are several windows.
     (sdl:set-render-vsync renderer 0)
     (sdl:start-text-input handle)
-    (setf *window* (make-instance 'window :handle handle :renderer renderer))
+    (setf *windows* (append *windows* (list window)))
+    (select-window window)
     (measure-window)
-    *window*))
+    window))
 
-(defun close-window ()
-  "Close *WINDOW*."
-  (when *window*
-    (sdl:destroy-renderer (window-renderer *window*)) ; its textures go with it
-    (sdl:destroy-window (window-handle *window*))
-    (setf *window* nil *quad-texture* nil *quad-count* 0)))
+(defun show-window ()
+  "Show the current window, once it has its size and place."
+  (sdl:show-window (window-handle *window*)))
+
+(defun focus-window (window)
+  "Bring WINDOW to the front, and type in it from now on."
+  (select-window window)
+  (when (window-handle window) (sdl:raise-window (window-handle window))))
+
+(defun window-visible-p ()
+  "Whether any of the current window can be seen, as far as SDL knows."
+  (not (logtest (sdl:get-window-flags (window-handle *window*))
+                (logior sdl:+window-occluded+ sdl:+window-hidden+ sdl:+window-minimized+))))
+
+(defun discard-window (window)
+  "Close WINDOW before the next frame, whatever is in it. CLOSE-WINDOW is the polite way."
+  (setf (window-closing window) t)
+  (run-in-frame-loop (lambda () (destroy-window window))))
+
+(defun destroy-window (window)
+  "Free WINDOW. Another one becomes current, if there is one. Only the frame loop may."
+  (when (member window *windows*)
+    (let ((before *window*))
+      (select-window window)
+      (setf *quad-texture* nil *quad-count* 0
+            *windows* (remove window *windows*))
+      (close-fonts)
+      (select-window (if (eq before window) (first (open-windows)) before))
+      (when (window-handle window)
+        (sdl:destroy-renderer (window-renderer window)) ; its textures go with it
+        (sdl:destroy-window (window-handle window))))))
 
 (defun call-for-two-numbers (function handle)
   "Call one of SDL's functions that say X and Y, or a width and height."
@@ -127,11 +237,12 @@ if it would go off the bottom."
     (sdl:set-window-title (window-handle *window*) title)))
 
 (defvar *mouse-cursors* (make-hash-table) "SDL's pointers for the shapes used so far.")
+(defvar *mouse-cursor* :arrow "The shape it has now, in every window.")
 
 (defun set-mouse-cursor (shape)
   "Change the mouse pointer to :ARROW, :LEFT-RIGHT or :UP-DOWN."
-  (unless (eq shape (window-mouse-cursor *window*))
-    (setf (window-mouse-cursor *window*) shape)
+  (unless (eq shape *mouse-cursor*)
+    (setf *mouse-cursor* shape)
     (sdl:set-cursor (or (gethash shape *mouse-cursors*)
                         (setf (gethash shape *mouse-cursors*)
                               (sdl:create-system-cursor
@@ -157,13 +268,13 @@ if it would go off the bottom."
 
 (defvar *event-hook* '()
   "Called with SDL's pointer to each event, before Seance looks at it. See the event-
-functions in sdl.lisp. The pointer is only good during the call.")
+functions in sdl.lisp. The pointer is only good during the call. The window it
+happened in is the current one.")
 
 (defun read-events ()
   "Call HANDLE-EVENT, in events.lisp, for everything that happened since the last time."
   (loop while (sdl:poll-event *event*)
-        do (run-hook *event-hook* *event*)
-           (handle-event *event*)))
+        do (handle-event *event*)))
 
 (defun wait-for-event (seconds)
   "Wait until there's an event, or for SECONDS at most."

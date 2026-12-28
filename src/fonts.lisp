@@ -32,15 +32,15 @@
 
 (defconstant +atlas-size+ 2048)
 
-(defvar *atlas* nil "The big texture.")
-(defvar *atlas-x* 0)
-(defvar *atlas-y* 0)
-(defvar *atlas-row-height* 0)
-(defvar *glyphs* (make-hash-table :test 'equal) "(character . bold) to GLYPH or :NONE.")
-(defvar *open-fonts* (make-hash-table :test 'equal) "File name to an OPEN-FONT.")
-(defvar *loaded-font* nil "The settings the glyphs were made with.")
-(defvar *cell-width* 10 "In points.")
-(defvar *cell-height* 20 "In points.")
+(define-window-variable *atlas* nil "The big texture.")
+(define-window-variable *atlas-x* 0 "Where the next glyph goes in it.")
+(define-window-variable *atlas-y* 0 "The top of the row it's in.")
+(define-window-variable *atlas-row-height* 0 "The tallest glyph in that row.")
+(define-window-variable *glyphs* (make-hash-table :test 'equal) "(character . bold) to GLYPH or :NONE.")
+(define-window-variable *open-fonts* (make-hash-table :test 'equal) "File name to an OPEN-FONT.")
+(define-window-variable *loaded-font* nil "The settings the glyphs were made with.")
+(define-window-variable *cell-width* 10 "In points.")
+(define-window-variable *cell-height* 20 "In points.")
 
 (defstruct glyph
   (x 0 :type fixnum) (y 0 :type fixnum)             ; place in the atlas

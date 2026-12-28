@@ -30,6 +30,10 @@ says what each file holds ("Where things are"); keep that table true.
   thread hangs or crashes. Set a variable or use `*frame-hook*` instead.
 - **`*terminal*` is the current terminal**, like Emacs' current buffer. Don't keep
   state about one shell in a global; put a slot on `terminal`.
+- **`*window*` is the current window.** What belongs to one window goes in a
+  `define-window-variable`, which `select-window` swaps. Use `with-window` or
+  `in-every-window` for others, and don't call them inside a `let` of such a variable.
+- **Open, close and raise windows only in the frame loop**, through `run-in-frame-loop`.
 - **SDL stays behind `window.lisp`.** Only `window.lisp`, `events.lisp` and `fonts.lisp`
   call `sdl:` functions. If the rest of Seance needs something new from SDL, declare it in
   `sdl.lisp` and give it a plain function in `window.lisp`.

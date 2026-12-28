@@ -3,31 +3,50 @@
 (in-package :seance)
 
 (defun handle-event (event)
-  "Pass on what happened to the functions in keys.lisp and mouse.lisp."
+  "Take in what happened, in the window it happened in. A key press or a click there makes it
+the current one from now on, and so does the system when it gives it the keyboard."
+  (let* ((type (sdl:event-type event))
+         (id (if (<= sdl:+window-first+ type sdl:+mouse-wheel+) (sdl:event-window event) 0))
+         (window (if (zerop id)         ; not about one window
+                     *window*
+                     (find id (open-windows) :key #'window-id))))
+    (when (and window
+               (member type (list sdl:+window-focus-gained+ sdl:+window-close-requested+
+                                  sdl:+key-down+ sdl:+text-input+
+                                  sdl:+mouse-button-down+)))
+      (select-window window))
+    (when (or window (zerop id))        ; not from one that just closed
+      (with-window window
+        (run-hook *event-hook* event)
+        (handle-window-event type event)))))
+
+(defun handle-window-event (type event)
+  "Pass on an EVENT in the current window to the functions in keys.lisp and mouse.lisp."
   (flet ((mouse (x y buttons &optional (wheel 0))
            (handle-mouse (floor x) (floor y) buttons wheel)))
-    (let ((type (sdl:event-type event)))
-      (cond ((= type sdl:+key-down+)
-             (let ((code (key-code event)))
-               (unless (<= 224 code 231) ; a modifier by itself
-                 (read-key code (modifiers-in (sdl:event-modifiers event))
-                           (if (sdl:event-repeat-p event) :repeat :press)))))
-            ((= type sdl:+text-input+) (read-text (sdl:event-text event)))
-            ((= type sdl:+key-up+) (release-key))
-            ((= type sdl:+mouse-motion+)
-             (mouse (sdl:event-motion-x event) (sdl:event-motion-y event) *buttons*))
-            ((or (= type sdl:+mouse-button-down+) (= type sdl:+mouse-button-up+))
-             (let ((button (nth (1- (sdl:event-button event)) '(:left :middle :right))))
-               (when button
-                 (mouse (sdl:event-button-x event) (sdl:event-button-y event)
-                        (if (= type sdl:+mouse-button-down+)
-                            (adjoin button *buttons*)
-                            (remove button *buttons*))))))
-            ((= type sdl:+mouse-wheel+)
-             (mouse (sdl:event-wheel-mouse-x event) (sdl:event-wheel-mouse-y event)
-                    *buttons* (sdl:event-wheel-y event)))
-            ((or (= type sdl:+window-close-requested+) (= type sdl:+quit+))
-             (setf *quit* t))))))
+    (cond ((= type sdl:+quit+) (setf *quit* t))
+          ((= type sdl:+key-down+)
+           (let ((code (key-code event)))
+             (unless (<= 224 code 231)  ; a modifier by itself
+               (read-key code (modifiers-in (sdl:event-modifiers event))
+                         (if (sdl:event-repeat-p event) :repeat :press)))))
+          ((= type sdl:+text-input+) (read-text (sdl:event-text event)))
+          ((= type sdl:+key-up+) (release-key))
+          ((= type sdl:+mouse-motion+)
+           (mouse (sdl:event-motion-x event) (sdl:event-motion-y event) *buttons*))
+          ((or (= type sdl:+mouse-button-down+) (= type sdl:+mouse-button-up+))
+           (let ((button (nth (1- (sdl:event-button event)) '(:left :middle :right))))
+             (when button
+               (mouse (sdl:event-button-x event) (sdl:event-button-y event)
+                      (if (= type sdl:+mouse-button-down+)
+                          (adjoin button *buttons*)
+                          (remove button *buttons*))))))
+          ((= type sdl:+mouse-wheel+)
+           (mouse (sdl:event-wheel-mouse-x event) (sdl:event-wheel-mouse-y event)
+                  *buttons* (sdl:event-wheel-y event)))
+          ((= type sdl:+window-focus-gained+) (setf (window-focused *window*) t))
+          ((= type sdl:+window-focus-lost+) (setf (window-focused *window*) nil))
+          ((= type sdl:+window-close-requested+) (call-command 'close-window)))))
 
 (defun key-code (event)
   "Where the key of EVENT is on the keyboard, as SDL's scancode. If the system makes a key

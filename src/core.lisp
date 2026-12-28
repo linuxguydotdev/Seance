@@ -16,10 +16,32 @@
   `(sb-thread:with-recursive-lock (*lock*) ,@body))
 
 ;;; ---------------------------------------------------------------------------
+;;; Window variables, like Emacs' buffer-local ones. They're ordinary variables that hold
+;;; what belongs to the current window, such as *PANE* and *HELP*. SELECT-WINDOW, in
+;;; window.lisp, puts them away and brings out those of the next one.
+
+(defvar *window-variables* '()
+  "Each is (name . function). The function returns the value for a new window.")
+
+(defmacro define-window-variable (name value documentation)
+  "Like DEFVAR, but each window has its own. VALUE is evaluated again for each."
+  `(progn
+     (defvar ,name ,value ,documentation)
+     (note-window-variable ',name (lambda () ,value))
+     ',name))
+
+(defun note-window-variable (name function)
+  (let ((known (assoc name *window-variables*)))
+    (if known
+        (setf (cdr known) function)
+        (push (cons name function) *window-variables*))))
+
+;;; ---------------------------------------------------------------------------
 ;;; Messages
 
 (defvar *messages* '() "Everything MESSAGE has said, newest first.")
-(defvar *message-time* 0)
+(define-window-variable *shown-message* nil "The last message said in this window.")
+(define-window-variable *message-time* 0 "When that was.")
 (defvar *message-seconds* 6 "How long a message covers the mode line.")
 
 (defun now ()
@@ -27,22 +49,23 @@
   (/ (get-internal-real-time) (float internal-time-units-per-second 1d0)))
 
 (defun message (control &rest arguments)
-  "Show a line in the bottom bar. Arguments are the same as FORMAT's."
+  "Show a line in the current window's bottom bar. Arguments are the same as FORMAT's."
   (let ((text (apply #'format nil control arguments)))
     (push text *messages*)
-    (setf *message-time* (now))
+    (setf *shown-message* text *message-time* (now))
     text))
 
 (defun current-message ()
-  (when (and *messages* (< (- (now) *message-time*) *message-seconds*))
-    (first *messages*)))
+  (when (< (- (now) *message-time*) *message-seconds*) *shown-message*))
 
 (defun clear-message ()
   "Take the message out of the bottom bar. It stays in *MESSAGES*."
   (setf *message-time* (- (now) *message-seconds*)))
 
-(defvar *minibuffer* nil "The prompt that's open in the bottom bar, or NIL.")
-(defvar *help* nil "The help that covers the terminal, or NIL. See help.lisp.")
+(define-window-variable *minibuffer* nil
+  "The prompt that's open in the bottom bar, or NIL.")
+(define-window-variable *help* nil
+  "The help that covers the terminal, or NIL. See help.lisp.")
 
 ;;; ---------------------------------------------------------------------------
 ;;; Errors
@@ -213,7 +236,7 @@ With NIL there isn't one."
 (defvar *startup-hook* '() "Called once, when the window is open and the shell is running.")
 (defvar *output-hook* '() "Called with each vector of bytes the shell prints.")
 (defvar *close-hook* '() "Called with each terminal that closes, just before it's freed.")
-(defvar *frame-hook* '() "Called at the end of every frame, to draw on top.")
+(defvar *frame-hook* '() "Called at the end of every frame, once for each window, to draw on top.")
 
 (defmacro add-hook (hook function)
   "Add FUNCTION, preferably a symbol, to HOOK: (add-hook *frame-hook* 'my-function)."
