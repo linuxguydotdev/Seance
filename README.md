@@ -84,6 +84,17 @@ If another app has Option-Space, choose another key in `init.lisp`, and add your
 (define-key *leader-map* "o l" 'open-link)
 ```
 
+To start a group of your own, say what it's for. Cmd-H B shows that next to the key, and
+so does the `which-key` plugin:
+
+```lisp
+(define-prefix *leader-map* "g" "Git: look at changes and commit them.")
+(define-key *leader-map* "g s" 'git-status)    ; a command of yours
+```
+
+`define-prefix` works on any keymap, so `(define-prefix *global-map* "s-j" "...")` describes
+the keys after Cmd-J. Use it on a group that's already there to change its description.
+
 ## Buffers, panes, tabs and windows
 
 A **buffer** is a shell and its screen. It runs until its shell ends, whether or not you
@@ -140,7 +151,7 @@ Cmd-H and then one of these, the letters Emacs has after C-h:
 | O | Read about anything that has a name, types included |
 | A | Search names and documentation |
 | K, C | Read what the next key does, or just say it in the bottom bar |
-| B | List every key |
+| B | List every key, and what the ones that others follow are for |
 | E | Read earlier messages and errors |
 | ? | List these keys, and the ones that work while help is open |
 
@@ -207,6 +218,7 @@ until you pick a restart.
 | Say something | `(message "~D files" 3)` |
 | Ask for a line of text | `(ask "Name: " (lambda (name) ...))` |
 | Make a command and bind it | `defcommand`, `define-key`, with `*global-map*` or `*leader-map*` |
+| Say what a group of keys is for | `(define-prefix *leader-map* "g" "Git.")`, `keymap-description` |
 | Open things | `(split-pane :right)`, `(open-tab)`, `(open-terminal)`, `(new-buffer)`, `(new-window)` |
 | Find and show a buffer | `(show-terminal (buffer-named "logs"))`, `*terminals*`, `*tabs*`, `*pane*` |
 | Use a shell that isn't current | `(let ((*terminal* (buffer-named "logs"))) (send-string ...))` |

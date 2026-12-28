@@ -79,14 +79,15 @@ they can be. With DOCUMENTATION, words can be in the docstring instead."
     (flet ((exact-p (symbol) (string-equal symbol text)))
       (append (remove-if-not #'exact-p found) (remove-if #'exact-p found)))))
 
-(defun keymap-bindings (keymap &optional (prefix ""))
-  "Every key sequence in KEYMAP and what it runs, as a sorted list of (keys . command)."
+(defun keymap-bindings (keymap &optional (prefix "") with-prefixes)
+  "Every key sequence in KEYMAP and what it runs, as a sorted list of (keys . command).
+WITH-PREFIXES also lists the keys that others follow, as (keys . keymap)."
   (sort (loop for key being the hash-keys of keymap using (hash-value binding)
               for keys = (concatenate 'string prefix key)
-              if (hash-table-p binding)
-                append (keymap-bindings binding (concatenate 'string keys " "))
-              else
-                collect (cons keys binding))
+              when (or with-prefixes (not (hash-table-p binding)))
+                collect (cons keys binding)
+              when (hash-table-p binding)
+                append (keymap-bindings binding (concatenate 'string keys " ") with-prefixes))
         #'string< :key #'car))
 
 (defun help-definition-place (symbol kind)
@@ -331,18 +332,32 @@ unless its command is in *HELP-COMMANDS*.")
   (ask-for-help "Search help: " :documentation t))
 
 (defun binding-line (binding)
-  "How (keys . command) is listed."
+  "How (keys . command), or (keys . keymap), is listed."
   (destructuring-bind (keys . command) binding
-    (format nil "~12A ~(~24A~) ~A" keys command (command-summary command))))
+    (if (hash-table-p command)
+        (format nil "~12A ~24A ~@[~A~]" keys (format nil "+~D more" (hash-table-count command))
+                (keymap-description command))
+        (format nil "~12A ~(~24A~) ~A" keys command (command-summary command)))))
+
+(defun show-prefix-help (keys keymap)
+  "Show what the keys after KEYS, the ones in KEYMAP, are for, and list them."
+  (show-help (format nil "~A (prefix)~2%~A~2%~{~A~^~%~}" keys
+                     (indent (or (keymap-description keymap) "It has no description."))
+                     (mapcar (lambda (binding) (indent (binding-line binding)))
+                             (keymap-bindings keymap (concatenate 'string keys " ") t)))))
 
 (defcommand describe-bindings ()
   "List every key, and read about the one you choose."
-  (ask "Key: " (lambda (binding) (show-symbol-help (cdr binding)))
+  (ask "Key: " (lambda (binding)
+                 (destructuring-bind (keys . command) binding
+                   (if (hash-table-p command)
+                       (show-prefix-help keys command)
+                       (show-symbol-help command))))
        :candidates (lambda (text)
                      (remove-if-not (lambda (binding)
                                       (contains-words-p (split-words text)
                                                         (binding-line binding)))
-                                    (keymap-bindings *global-map*)))
+                                    (keymap-bindings *global-map* "" t)))
        :describe 'binding-line))
 
 (defcommand describe-key ()

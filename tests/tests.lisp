@@ -46,6 +46,27 @@
   (define-key map "s-j l" nil)
   (check "NIL unbinds" (null (where-is 'two map))))
 
+(let ((map (make-keymap)))
+  (define-prefix map "g" "Test group.")
+  (define-key map "g a" 'test-command)
+  (define-key map "z a" 'test-command)
+  (define-prefix map "z" "Another.")
+  (check "a prefix can be described before or after its keys"
+         (and (equal "Test group." (keymap-description (key-binding map "g")))
+              (equal "Another." (keymap-description (key-binding map "z")))
+              (eq 'test-command (key-binding map "g a"))
+              (eq 'test-command (key-binding map "z a"))))
+  (check "bindings list prefixes only when asked"
+         (and (equal '("g a" "z a") (mapcar #'car (keymap-bindings map)))
+              (equal '("g" "g a" "z" "z a") (mapcar #'car (keymap-bindings map "" t)))))
+  (check "help shows what a prefix is for"
+         (and (search "Test group." (binding-line (cons "g" (key-binding map "g"))))
+              (search "+1 more" (binding-line (cons "g" (key-binding map "g")))))))
+
+(check "every default prefix has a description"
+       (loop for (nil . binding) in (keymap-bindings *global-map* "" t)
+             always (or (not (hash-table-p binding)) (keymap-description binding))))
+
 (check "every default key runs a real command"
        (labels ((all-good (map)
                   (loop for binding being the hash-values of map
@@ -258,6 +279,14 @@
               (handle-key "k" :text "k")
               (handle-key "s-c" :modifiers '(:super))
               (eq 'help-copy (help-page-symbol *help*))))
+(check "Cmd-H B finds a prefix by its description, and lists its keys"
+       (progn (handle-key "s-h" :modifiers '(:super))
+              (handle-key "b" :text "b")
+              (loop for character across "buffers:"
+                    do (handle-key (string character) :text (string character)))
+              (handle-key "RET")
+              (and *help* (search "Buffers: switch" (help-page-text *help*))
+                   (search "M-SPC b k" (help-page-text *help*)))))
 (check "a command for the terminal closes help first"
        (progn (define-key *global-map* "s-<f12>" 'test-command)
               (handle-key "s-<f12>" :modifiers '(:super))

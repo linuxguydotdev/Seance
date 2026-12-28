@@ -31,6 +31,7 @@
              ("s-h b" describe-bindings) ("s-h a" search-help)
              ("s-h e" view-messages) ("s-h ?" help-for-help) ("s-h s-h" help-for-help))
       do (define-key *global-map* keys command))
+(define-prefix *global-map* "s-h" "Help: read about keys, commands and anything with a name.")
 
 ;;; After the leader key, M-SPC, on the letters Doom Emacs has where they fit
 (loop for (keys command)
@@ -54,6 +55,16 @@
 ;; The same keymap as after Cmd-H.
 (define-key *leader-map* "h" (lookup-key *global-map* "s-h"))
 (use-leader-key (or *leader-key* "M-SPC"))
+
+;; What each group is for, which help shows next to its key.
+(setf (keymap-description *leader-map*) "The leader key: every group of commands.")
+(loop for (keys description)
+        in '(("b" "Buffers: switch, open, rename or end one.")
+             ("w" "Panes: split, close, resize or go to one.")
+             ("TAB" "Tabs: open, close, rename or go to one.")
+             ("o" "Open something, such as a window.")
+             ("q" "Quit Seance, or close this window."))
+      do (define-prefix *leader-map* keys description))
 
 ;;; While help is open
 (loop for (keys command)

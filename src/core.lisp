@@ -210,6 +210,28 @@ arguments from a key, so make any arguments optional."
     (first (sort found (lambda (a b) (or (< (length a) (length b))
                                          (and (= (length a) (length b)) (string> a b))))))))
 
+;;; A keymap can say what its keys are for, which help shows for the key before them.
+
+(defvar *keymap-descriptions* (make-hash-table :test 'eq :weakness :key :synchronized t)
+  "What each keymap that has a description is for. Set one with DEFINE-PREFIX.")
+
+(defun keymap-description (keymap)
+  "What the keys in KEYMAP are for, or NIL if nobody has said."
+  (values (gethash keymap *keymap-descriptions*)))
+
+(defun (setf keymap-description) (description keymap)
+  (setf (gethash keymap *keymap-descriptions*) description))
+
+(defun define-prefix (keymap keys description)
+  "Say what the keys that follow KEYS are for: (define-prefix *leader-map* \"g\" \"Git.\").
+It can come before or after their DEFINE-KEY. A command on KEYS itself is replaced."
+  (let ((prefix (key-binding keymap keys)))
+    (unless (hash-table-p prefix)
+      (setf prefix (make-keymap))
+      (define-key keymap keys prefix))
+    (setf (keymap-description prefix) description)
+    prefix))
+
 ;;; The leader key comes before every key in *LEADER-MAP*, like Space in Doom Emacs. A
 ;;; plain Space has to reach the shell, so it's Meta-Space, as in Doom while you type.
 
