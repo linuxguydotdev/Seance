@@ -55,7 +55,7 @@ key shows up at once even when little is happening."
 
 (defun draw-windows ()
   "Bring everything up to date with the shells and the sizes of the windows, and draw them."
-  (dolist (*terminal* *terminals*) (update-colors))
+  (dolist (*terminal* *terminals*) (update-colors) (update-scrollback))
   (reporting-errors ("Shells") (serve-shells))
   (when *windows*
     (in-every-window

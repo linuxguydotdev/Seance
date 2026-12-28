@@ -13,10 +13,10 @@
 
 (defvar *columns* 100 "How many cells wide the window is when it opens.")
 (defvar *lines* 30 "How many lines tall it is, without the bottom bar.")
-(defvar *scrollback-lines* 10000 "How many lines a new terminal keeps to scroll back to.")
-(defvar *scrollback-megabytes* 50
-  "The most memory a new terminal uses for those lines. If that's reached first, it keeps
-fewer. Memory is only taken as lines come in, and 10,000 of them need 10 to 40 MB.")
+(defvar *scrollback-lines* 10000
+  "How many lines each terminal keeps to scroll back to. A change counts at once, and a
+smaller number drops the oldest lines. Memory is only taken as lines come in: 1 KB for each
+at 120 columns, and more if the window is wider or the text has many colors.")
 
 (defclass terminal ()
   ((handle :accessor terminal-handle
@@ -50,6 +50,8 @@ fewer. Memory is only taken as lines come in, and 10,000 of them need 10 to 40 M
               :documentation "NIL, or ((row column) (row column)): where the drag began and ended.")
    (colors :initform nil :accessor terminal-colors
            :documentation "The colors libghostty-vt was last given for it.")
+   (scrollback :initform nil :accessor terminal-scrollback
+               :documentation "The number of lines libghostty-vt was last told to keep.")
    (foreground :initform nil :accessor terminal-foreground
                :documentation "The text color its program set, or NIL for the theme's.")
    (background :initform nil :accessor terminal-background
@@ -103,13 +105,9 @@ there's no shell, only the text you give to FEED-TERMINAL."
           (terminal-render-state terminal) (vt:render-state-new)
           (terminal-row-iterator terminal) (vt:row-iterator-new)
           (terminal-row-cells terminal) (vt:row-cells-new))
-    ;; Without :BYTES, libghostty-vt stops at 10,000 of them, which is a few hundred lines.
-    (vt:set-scrollback (terminal-handle terminal)
-                       :lines *scrollback-lines*
-                       :bytes (round (* *scrollback-megabytes* 1000000)))
     (vt:terminal-set-write-pty (terminal-handle terminal) (cffi:callback write-pty-callback))
     (make-screen terminal)
-    (let ((*terminal* terminal)) (update-colors))
+    (let ((*terminal* terminal)) (update-colors) (update-scrollback))
     (setf *terminals* (append *terminals* (list terminal))
           *terminal* terminal)))
 
@@ -187,6 +185,19 @@ the ones that programs choose by number, and answers programs that ask for them.
         (set-library-colors 13 (list *background*))
         (set-library-colors 14 (list *cursor-color*))
         (set-library-colors 15 (coerce *palette* 'list))))))
+
+(defun update-scrollback ()
+  "Tell the current terminal how many lines to keep if *SCROLLBACK-LINES* changed."
+  (unless (eql *scrollback-lines* (terminal-scrollback *terminal*))
+    ;; First, as in UPDATE-COLORS, so that a wrong value is reported once.
+    (setf (terminal-scrollback *terminal*) *scrollback-lines*
+          (terminal-stale *terminal*) t)
+    (reporting-errors ("Scrollback")
+      (check-type *scrollback-lines* (integer 0))
+      ;; There's also a limit in bytes, which is a few hundred lines if nobody sets it. This
+      ;; is the highest number it takes, for no such limit.
+      (vt:set-scrollback (terminal-handle *terminal*) :lines *scrollback-lines*
+                                                      :bytes (1- (expt 2 64))))))
 
 (defun update-program-colors ()
   "Note which colors the program in the current terminal set for itself, with the

@@ -206,20 +206,28 @@
 
 ;;; Scrollback
 
-(flet ((rows-kept ()
-         "How many rows a new terminal has after 12,000 lines, with the ones on screen."
-         (let ((*terminal* nil)
-               (lines (format nil "~{line ~D~C~%~}"
-                              (loop for i below 1000 append (list i #\Return)))))
-           (open-terminal :shell nil :columns 120 :lines 40)
-           (loop repeat 12 do (feed-terminal (sb-ext:string-to-octets lines)))
-           (unwind-protect (nth-value 1 (vt:terminal-scrollbar (terminal-handle *terminal*)))
-             (close-terminal)))))
-  ;; It drops lines a few hundred at a time.
-  (check "a terminal keeps about as many lines as the setting says"
-         (< 9000 (rows-kept) 11000))
-  (check "and fewer if they'd take more memory than it may use"
-         (let ((*scrollback-megabytes* 2)) (< 40 (rows-kept) 4000))))
+(let ((*terminal* nil) (*scrollback-lines* 10000)
+      (lines (format nil "~{line ~D~C~%~}" (loop for i below 1000 append (list i #\Return)))))
+  (flet ((feed-lines (thousands)
+           (loop repeat thousands do (feed-terminal (sb-ext:string-to-octets lines))))
+         (rows () (nth-value 1 (vt:terminal-scrollbar (terminal-handle *terminal*)))))
+    (open-terminal :shell nil :columns 120 :lines 40)
+    (feed-lines 12)
+    ;; It drops lines a few hundred at a time.
+    (check "a terminal keeps about as many lines as the setting says" (< 9000 (rows) 11000))
+    (setf *scrollback-lines* 20000)
+    (update-scrollback)
+    (feed-lines 12)
+    (check "a higher setting counts for an open terminal" (< 19000 (rows) 21000))
+    (setf *scrollback-lines* 2000)
+    (update-scrollback)
+    (check "a lower one drops the oldest lines" (< 1000 (rows) 3000))
+    (setf *scrollback-lines* "many")
+    (update-scrollback)
+    (check "a wrong one is reported, once"
+           (and (search "Scrollback" (first *messages*))
+                (let ((before *messages*)) (update-scrollback) (eq before *messages*))))
+    (close-terminal)))
 
 ;;; Input from SDL
 

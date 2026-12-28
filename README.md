@@ -145,15 +145,14 @@ as "ended". Closing the last window quits. To change that, put these in `init.li
 
 ### Scrollback
 
-Each buffer keeps about 10,000 lines to scroll back to, for up to 50 MB of memory. A buffer only
-takes what its lines need: 10,000 lines are about 10 MB at 120 columns, and 40 MB at 250
-columns if every word has its own color. Closing the buffer gives it back. To change the limits
-for buffers you open from then on, put these in `init.lisp`:
+Each buffer keeps about 10,000 lines to scroll back to. To change that, for open buffers too:
 
 ```lisp
 (setf *scrollback-lines* 50000)
-(setf *scrollback-megabytes* 200)       ; the limit that's reached first counts
 ```
+
+A buffer only takes memory for the lines it has: about 1 KB each at 120 columns, and up to 4 KB
+at 250 columns if every word has its own color. Closing the buffer gives it back.
 
 ## Help
 
