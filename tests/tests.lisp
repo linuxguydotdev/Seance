@@ -949,5 +949,11 @@
                     (and (= 4 (matching-line 2 old new)) (= 1 (matching-line 1 old new))))))
       (uiop:delete-directory-tree folder :validate t :if-does-not-exist :ignore))))
 
+(setf *quit* nil)
+(quit-on-signal)
+(sb-posix:kill (sb-posix:getpid) sb-posix:sigterm)
+(check "Seance quits when the system asks" (loop repeat 100 until *quit* do (sleep 0.01)
+                                                 finally (return *quit*)))
+
 (format t "~&~:[~D failed~;All passed~]~%" (zerop *failures*) *failures*)
 (sb-ext:exit :code (if (zerop *failures*) 0 1) :abort t)
