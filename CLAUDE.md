@@ -28,6 +28,8 @@ says what each file holds ("Where things are"); keep that table true.
   `with-lock`.
 - **Draw only on the main thread**, inside the frame loop. Drawing from Sly's
   thread hangs or crashes. Set a variable or use `*frame-hook*` instead.
+- **Seance only draws when something happens.** Keys, output and `with-lock` from another
+  thread are seen to. Whatever else changes what's on screen, or moves, calls `redraw`.
 - **`*terminal*` is the current terminal**, like Emacs' current buffer. Don't keep
   state about one shell in a global; put a slot on `terminal`.
 - **`*window*` is the current window.** What belongs to one window goes in a

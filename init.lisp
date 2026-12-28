@@ -59,7 +59,8 @@
         (lambda (original)
           (let ((*cursor-color* (mix *cursor-color* *background*
                                      (* 0.4 (+ 1 (sin (* 4 (now))))))))
-            (funcall original))))
+            (funcall original))
+          (redraw)))                    ; keep drawing, because it moves
 |#
 
 #|

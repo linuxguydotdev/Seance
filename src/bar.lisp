@@ -12,6 +12,8 @@
             (when (plusp back) back))))
 
 (defun draw-bar ()
+  (when (current-message)               ; and draw again when it's time for it to go
+    (redraw (- (+ *message-time* *message-seconds*) (now))))
   (draw-rectangle 0 (bar-y) (window-width) (- (window-height) (bar-y)) *bar-background*)
   (if *minibuffer*
       (draw-minibuffer)

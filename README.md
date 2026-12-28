@@ -224,7 +224,8 @@ Open `src/draw.lisp`, find `draw-cursor`, and make the cursor a thin bar by chan
 (draw-rectangle (column-x column) (row-y row) 2 *cell-height* *cursor-color*)
 ```
 
-Put point in the function and press `C-c C-c`. The cursor changes on the next frame.
+Put point in the function and press `C-c C-c`. The cursor changes within a second, or as soon
+as you press a key.
 
 **For good.** Put it in your `init.lisp`, which has more examples to uncomment.
 
@@ -251,6 +252,7 @@ until you pick a restart.
 | Wrap a function | `(advise 'draw-cursor 'label (lambda (original) ...))`, `unadvise` |
 | Use another window | `*windows*`, `(with-window window ...)`, `(in-every-window ...)`, `(window-value window '*tab*)` |
 | Open or close one | `(new-window)`, `(new-window (buffer-named "logs"))`, `(close-window)` |
+| Draw again, now or later | `(redraw)`, `(redraw 0.5)`, explained under "Drawing" |
 | Run code on events | `(add-hook *frame-hook* 'f)`, `*output-hook*`, `*startup-hook*`, `*close-hook*` |
 | Show a page of text | `(show-help (format nil "Title~2%  Text"))` |
 | Draw | `draw-text`, `draw-rectangle`, `column-x`, `row-y` (in the current pane) |
@@ -348,7 +350,7 @@ A plugin can do anything `init.lisp` can, so read one before you load it.
 
 ## Drawing, and calling SDL yourself
 
-`*frame-hook*` runs on every frame, after the panes and the bottom bar, and what it draws
+`*frame-hook*` runs whenever a window is drawn, after the panes and the bottom bar, and what it draws
 lands on top. Sizes and places are in points, from the window's top left corner:
 
 ```lisp
@@ -356,6 +358,22 @@ lands on top. Sizes and places are in points, from the window's top left corner:
   (draw-rectangle (- (window-width) 14) 6 8 8 *cursor-color* 200))
 (add-hook *frame-hook* 'draw-badge)
 ```
+
+Seance only draws when something happens: a key, the mouse, output from a shell, or a
+command or `with-lock` from Emacs. Otherwise it draws once a second, which is enough for a
+clock in the bottom bar. Something that moves asks for its next frame with `(redraw)`, and
+something that changes in half a second with `(redraw 0.5)`, each time it's drawn:
+
+```lisp
+(defun draw-pulse ()
+  (draw-rectangle (- (window-width) 14) 6 8 8 *cursor-color*
+                  (round (* 127 (1+ (sin (* 4 (now)))))))
+  (redraw))
+(add-hook *frame-hook* 'draw-pulse)
+```
+
+That keeps the computer busy, so stop asking when it's done. `*frames-per-second*` is the
+most it draws, and `*idle-frames-per-second*` is that once a second.
 
 `draw-text`, `make-texture`, `add-quad`, `clipboard-text`, `set-window-title` and
 `resize-window` work the same way, and none of them need SDL. When you want something they
@@ -391,8 +409,8 @@ on the ones above it.
 | `package.lisp` | The one package, `seance`, and `sdl` for the C functions of SDL3 |
 | `paths.lisp` | Where files are, from source or in the app |
 | `sdl.lisp` | The C functions of SDL3 and SDL3_ttf, as `sdl:...`, and what's in SDL's events |
-| `pty.lisp` | Starting a shell, reading from it and writing to it |
-| `core.lisp` | What everything's built with: `defcommand`, keymaps, hooks, `advise`, `message`, errors, the lock |
+| `pty.lisp` | Starting a shell, reading from it and writing to it, and waiting for output from any of them |
+| `core.lisp` | What everything's built with: `defcommand`, keymaps, hooks, `advise`, `message`, errors, the lock, `redraw` |
 | `window.lisp` | Windows, `select-window` and what each has of its own, the clipboard, waiting for events, and drawing rectangles and pictures. The rest of Seance uses this, not SDL. |
 | `theme.lisp` | Colors and themes: `define-theme`, `use-theme` |
 | `terminal.lisp` | A shell and its screen, through libghostty-vt: text, cursor, selection, scrolling |

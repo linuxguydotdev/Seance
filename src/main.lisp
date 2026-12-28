@@ -3,12 +3,14 @@
 
 (in-package :seance)
 
-(defvar *frames-per-second* 60 "How often to draw while something is happening.")
-(defvar *idle-frames-per-second* 30 "Used after two seconds without keys or output.")
+(defvar *frames-per-second* 60 "How often to draw, at most, while something is happening.")
+(defvar *idle-frames-per-second* 1
+  "How often to draw when nothing asks for it. That's for what Seance can't know about, such
+as a clock in the bottom bar, or a function you redefined. 0 waits for something to happen.")
 
 (defun start ()
   "Open the first window. Returns when Seance quits."
-  (setf *quit* nil)
+  (setf *quit* nil *frame-thread* sb-thread:*current-thread*)
   (find-shell)
   (find-fonts)
   (find-init-file)
@@ -32,31 +34,48 @@
 ;;; ---------------------------------------------------------------------------
 ;;; The frame loop
 
-(defvar *frame-start* 0 "When the last frame began.")
+(defvar *frame-start* 0 "When the last frame that was drawn began.")
 
 (defun frame ()
-  "One turn of the loop: take input, update, draw, and wait for the next one."
-  (setf *frame-start* (now))
-  (with-lock
-    (reporting-errors ("Input") (follow-option-setting) (read-events))
-    (do-frame-loop-work)
-    #+darwin (reporting-errors ("Menu") (follow-key-bindings))
-    (draw-windows))
+  "One turn of the loop: take input, update, draw if there's a reason to, and wait."
+  (let ((start (now)))
+    (with-lock
+      (reporting-errors ("Input")
+        (follow-option-setting)
+        (when (read-events) (redraw)))
+      (do-frame-loop-work)
+      #+darwin (reporting-errors ("Menu") (follow-key-bindings))
+      (update-terminals)
+      (when (<= (time-to-draw) (now))
+        (setf *frame-start* start *redraw-at* nil) ; what's drawn can ask for another frame
+        (draw-windows))))
   (wait-for-next-frame))                ; without the lock, so others get a turn
 
+(defun time-to-draw ()
+  "When the next frame is due, as NOW says it."
+  (let ((idle (if (plusp *idle-frames-per-second*)
+                  (+ *frame-start* (/ 1d0 *idle-frames-per-second*))
+                  (+ (now) 3600))))
+    (if *redraw-at* (min idle *redraw-at*) idle)))
+
 (defun wait-for-next-frame ()
-  "Wait as long as *FRAMES-PER-SECOND* says. After that, an event ends the wait, so that a
-key shows up at once even when little is happening."
-  (flet ((left (frames-per-second)
-           (- (+ *frame-start* (/ 1d0 frames-per-second)) (now))))
-    (sleep (max 0 (left *frames-per-second*)))
-    (when (> (- (now) *last-activity*) 2)
-      (wait-for-event (left *idle-frames-per-second*)))))
+  "Wait as long as *FRAMES-PER-SECOND* says, and then until the next frame is due, an event
+comes in, or a shell has printed something."
+  (sleep (max 0 (- (+ *frame-start* (/ 1d0 *frames-per-second*)) (now))))
+  (unless (or *quit* *frame-loop-work*) ; such as closing a window whose last shell exited
+    (let ((shells (remove nil (mapcar #'terminal-shell *terminals*))))
+      (watch-shells shells)
+      (wait-for-event (min (- (time-to-draw) (now))
+                           ;; One that's too busy to read what we have for it gets it later.
+                           (if (some #'shell-unsent shells) 0.01 3600))))))
+
+(defun update-terminals ()
+  "Bring every terminal up to date with your settings and its shell."
+  (dolist (*terminal* *terminals*) (update-colors) (update-scrollback))
+  (reporting-errors ("Shells") (serve-shells)))
 
 (defun draw-windows ()
-  "Bring everything up to date with the shells and the sizes of the windows, and draw them."
-  (dolist (*terminal* *terminals*) (update-colors) (update-scrollback))
-  (reporting-errors ("Shells") (serve-shells))
+  "Fit everything to the sizes of the windows, and draw them."
   (when *windows*
     (in-every-window
       (reporting-errors ("Window") (measure-window))
@@ -76,6 +95,8 @@ key shows up at once even when little is happening."
         (let ((*terminal* (pane-terminal pane))) (update-screen))))
     (reporting-errors ("Drawing") (draw-frame))
     (run-hook *frame-hook*)
+    ;; Something may be about to show which keys can follow, as the which-key plugin does.
+    (when *pending-keymap* (redraw 0.05))
     (reporting-errors ("Title") (set-window-title (terminal-label))))
   (when picture
     (setf *screenshot-wanted* nil)
@@ -85,17 +106,18 @@ key shows up at once even when little is happening."
 
 (defun redraw-while-resizing ()
   "Called while you drag an edge of a window, when macOS doesn't let FRAME go on."
-  (with-lock (draw-windows)))
+  (with-lock (update-terminals) (draw-windows)))
 
 (defun serve-shells ()
   "Exchange bytes with every shell, shown or not. When the last one exits, quit or close
 the windows."
   (dolist (terminal *terminals*)
-    (when (and (terminal-shell terminal)
-               (eq :eof (let ((*terminal* terminal))
-                          (flush-shell (terminal-shell terminal))
-                          (read-shell-output))))
-      (close-terminal terminal)))
+    (when (terminal-shell terminal)
+      (let ((news (let ((*terminal* terminal))
+                    (flush-shell (terminal-shell terminal))
+                    (read-shell-output))))
+        (when news (redraw))
+        (when (eq news :eof) (close-terminal terminal)))))
   (when (every #'terminal-ended *terminals*) ; or there are none
     (if *quit-with-last-window*
         (setf *quit* t)

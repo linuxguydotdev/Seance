@@ -98,6 +98,8 @@ type)...), such as (\"SDL_RenderLine\" sdl::render-line sdl:bool (renderer :poin
   ("SDL_StartTextInput" start-text-input bool (window :pointer))
   ("SDL_PollEvent" poll-event bool (event :pointer))
   ("SDL_WaitEventTimeout" wait-event-timeout bool (event :pointer) (milliseconds :int32))
+  ("SDL_RegisterEvents" register-events :uint32 (count :int))
+  ("SDL_PushEvent" push-event bool (event :pointer)) ; from any thread
   ("SDL_AddEventWatch" add-event-watch bool (function :pointer) (data :pointer))
   ("SDL_GetModState" get-mod-state :uint16)
   ("SDL_GetKeyFromScancode" get-key-from-scancode :uint32

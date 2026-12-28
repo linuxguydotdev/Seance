@@ -12,8 +12,33 @@
   "Held by whoever is using a terminal. Take it with WITH-LOCK.")
 
 (defmacro with-lock (&body body)
-  "Run BODY while the frame loop is between frames."
-  `(sb-thread:with-recursive-lock (*lock*) ,@body))
+  "Run BODY while the frame loop is between frames. If that's from another thread, such as
+Sly's, the windows are drawn again afterwards, since BODY may have changed something."
+  `(sb-thread:with-recursive-lock (*lock*)
+     (unwind-protect (progn ,@body)
+       (redraw-after-other-thread))))
+
+;;; ---------------------------------------------------------------------------
+;;; When to draw. The frame loop, in main.lisp, sleeps until something happens: a key, the
+;;; mouse, output from a shell, a command from Emacs, or the time REDRAW was given.
+
+(defvar *redraw-at* 0 "When to draw next, as NOW says it, or NIL if nothing has asked.")
+(defvar *frame-thread* nil "The thread that runs the frame loop, or NIL before it starts.")
+
+(defun redraw (&optional (seconds 0))
+  "Draw the windows again SECONDS from now, or as soon as possible. The earliest one that's
+asked for counts, and each frame has to ask again. So a function on *FRAME-HOOK* that moves
+something calls (redraw), and one that changes once a minute (redraw 60)."
+  (sb-thread:with-recursive-lock (*lock*)
+    (let ((time (+ (now) seconds)))
+      (setf *redraw-at* (if *redraw-at* (min *redraw-at* time) time))))
+  (wake-frame-loop)
+  nil)
+
+(defun redraw-after-other-thread ()
+  "REDRAW, if this isn't the frame loop. It knows what it did itself."
+  (when (and *frame-thread* (not (eq *frame-thread* sb-thread:*current-thread*)))
+    (redraw)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Window variables, like Emacs' buffer-local ones. They're ordinary variables that hold
@@ -263,7 +288,7 @@ With NIL there isn't one."
 (defvar *startup-hook* '() "Called once, when the window is open and the shell is running.")
 (defvar *output-hook* '() "Called with each vector of bytes the shell prints.")
 (defvar *close-hook* '() "Called with each terminal that closes, just before it's freed.")
-(defvar *frame-hook* '() "Called at the end of every frame, once for each window, to draw on top.")
+(defvar *frame-hook* '() "Called when a window has been drawn, to draw on top. See REDRAW.")
 
 (defmacro add-hook (hook function)
   "Add FUNCTION, preferably a symbol, to HOOK: (add-hook *frame-hook* 'my-function)."

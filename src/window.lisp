@@ -116,14 +116,16 @@ its own. This doesn't bring it to the front. FOCUS-WINDOW does."
   "Call FUNCTION soon, on the main thread, between frames. Windows can only be opened and
 closed there, and commands also run on Sly's thread."
   (with-lock (push function *frame-loop-work*))
-  nil)
+  (redraw))
 
 (defun do-frame-loop-work ()
   (loop while *frame-loop-work*
         do (dolist (function (reverse (shiftf *frame-loop-work* '())))
-             (reporting-errors ("Window") (funcall function)))))
+             (reporting-errors ("Window") (funcall function)))
+           (redraw)))
 
 (defvar *event* nil "Where SDL writes the next event.")
+(defvar *wake-event* nil "The type of the event that WAKE-FRAME-LOOP sends.")
 
 (defun start-sdl ()
   "Get SDL ready for the first window."
@@ -142,6 +144,7 @@ closed there, and commands also run on Sly's thread."
   (sdl-check (sdl:ttf-init))
   ;; Not when this file loads, because C memory isn't saved in the app.
   (unless *event* (setf *event* (cffi:foreign-alloc :uint8 :count 128)))
+  (setf *wake-event* (sdl:register-events 1))
   (sdl:add-event-watch (cffi:callback event-watch) (cffi:null-pointer)))
 
 (defun make-window (title width height)
@@ -279,14 +282,37 @@ functions in sdl.lisp. The pointer is only good during the call. The window it
 happened in is the current one.")
 
 (defun read-events ()
-  "Call HANDLE-EVENT, in events.lisp, for everything that happened since the last time."
-  (loop while (sdl:poll-event *event*)
-        do (handle-event *event*)))
+  "Call HANDLE-EVENT, in events.lisp, for everything that happened since the last time.
+Returns whether anything did."
+  (loop with any = nil
+        while (sdl:poll-event *event*)
+        do (unless (eql *wake-event* (sdl:event-type *event*))
+             (setf any t)
+             (handle-event *event*))
+        finally (return any)))
+
+(defvar *waiting* nil "True while the frame loop is in WAIT-FOR-EVENT.")
 
 (defun wait-for-event (seconds)
-  "Wait until there's an event, or for SECONDS at most."
+  "Wait until there's an event or WAKE-FRAME-LOOP is called, or for SECONDS at most."
   (when (plusp seconds)
-    (sdl:wait-event-timeout (cffi:null-pointer) (max 1 (round (* 1000 seconds))))))
+    (setf *waiting* t)
+    (if *windows*
+        (sdl:wait-event-timeout (cffi:null-pointer) (max 1 (ceiling (* 1000 seconds))))
+        ;; SDL looks a thousand times a second when it has no window to wait with.
+        (sleep (min seconds 0.1)))
+    (setf *waiting* nil)))
+
+(defun wake-frame-loop ()
+  "End WAIT-FOR-EVENT now. Any thread may."
+  (when (and *wake-event*
+             ;; The loop only has to wake itself if macOS called us while it waits.
+             (or *waiting* (not (eq *frame-thread* sb-thread:*current-thread*))))
+    (cffi:with-foreign-object (event :uint64 16) ; 128 bytes, like every event
+      (dotimes (i 16) (setf (cffi:mem-aref event :uint64 i) 0))
+      (setf (cffi:mem-ref event :uint32) *wake-event*)
+      (sb-int:with-float-traps-masked (:invalid :divide-by-zero :overflow :inexact)
+        (sdl:push-event event)))))
 
 (cffi:defcallback event-watch sdl:bool ((data :pointer) (event :pointer))
   (declare (ignore data))

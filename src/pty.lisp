@@ -136,6 +136,61 @@ now, or :EOF once it has exited."
           (cffi:mem-aref pollfd :int32 1) 1)  ; POLLIN
     (plusp (cffi:foreign-funcall "poll" :pointer pollfd :uint 1 :int milliseconds :int))))
 
+;;; The frame loop waits for keys and for every shell at once. SDL only waits for keys, so
+;;; a thread waits for the shells, and wakes the loop when one has something to read.
+
+(defvar *watch-lock* (sb-thread:make-mutex :name "watched shells"))
+(defvar *watched-shells* '() "The shells that thread is waiting for. Hold *WATCH-LOCK*.")
+(defvar *watch-pipe* nil "Where to write a byte when *WATCHED-SHELLS* changed.")
+
+(defun watch-shells (shells)
+  "Call WAKE-FRAME-LOOP once, when one of SHELLS has printed something or exited. This
+returns right away, and replaces what the last call asked for."
+  (unless *watch-pipe* (start-watching))
+  (sb-thread:with-mutex (*watch-lock*)
+    (unless (equal shells *watched-shells*)
+      (setf *watched-shells* (copy-list shells))
+      (write-byte-to *watch-pipe*))))
+
+(defun write-byte-to (fd)
+  (cffi:with-foreign-object (byte :uint8)
+    (setf (cffi:mem-ref byte :uint8) 0)
+    (cffi:foreign-funcall "write" :int fd :pointer byte :size 1 :long)))
+
+(defun start-watching ()
+  (multiple-value-bind (changed pipe) (sb-posix:pipe)
+    ;; Close-on-exec, as for the shells. Reading must not wait once it's empty.
+    (dolist (fd (list changed pipe)) (sb-posix:fcntl fd sb-posix:f-setfd 1))
+    (sb-posix:fcntl changed sb-posix:f-setfl sb-posix:o-nonblock)
+    (setf *watch-pipe* pipe)
+    (sb-thread:make-thread (lambda () (loop (watch-once changed))) :name "shell watcher")))
+
+(defun watch-once (changed)
+  "Wait for the watched shells, or for a byte from CHANGED that says there are others."
+  (let* ((shells (sb-thread:with-mutex (*watch-lock*) *watched-shells*))
+         (fds (remove nil (mapcar #'shell-fd shells))))
+    (when (prog1 (wait-for-any (cons changed fds))
+            (cffi:with-foreign-object (bytes :uint8 64)
+              (loop while (plusp (cffi:foreign-funcall "read" :int changed :pointer bytes
+                                                              :size 64 :long)))))
+      (sb-thread:with-mutex (*watch-lock*)
+        ;; Not again until the loop has read what's there and asks for more.
+        (when (eq shells *watched-shells*) (setf *watched-shells* '())))
+      (wake-frame-loop))))
+
+(defun wait-for-any (fds)
+  "Wait until one of FDS has something to read. The first is WATCH-SHELLS's pipe: NIL if
+that's the only one."
+  (cffi:with-foreign-object (pollfds :int32 (* 2 (length fds)))
+    (loop for fd in fds
+          for i from 0 by 2
+          do (setf (cffi:mem-aref pollfds :int32 i) fd
+                   (cffi:mem-aref pollfds :int32 (1+ i)) 1)) ; POLLIN, and no answer yet
+    (and (plusp (cffi:foreign-funcall "poll" :pointer pollfds :uint (length fds)
+                                             :int -1 :int))
+         (loop for i from 3 below (* 2 (length fds)) by 2
+                 thereis (/= 1 (cffi:mem-aref pollfds :int32 i))))))
+
 (defun write-shell (shell bytes)
   "Queue BYTES for the shell. FLUSH-SHELL sends them."
   (when (plusp (length bytes))
