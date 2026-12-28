@@ -204,6 +204,23 @@
               (handle-key "RET")
               (string= "3" (first *messages*))))
 
+;;; Scrollback
+
+(flet ((rows-kept ()
+         "How many rows a new terminal has after 12,000 lines, with the ones on screen."
+         (let ((*terminal* nil)
+               (lines (format nil "~{line ~D~C~%~}"
+                              (loop for i below 1000 append (list i #\Return)))))
+           (open-terminal :shell nil :columns 120 :lines 40)
+           (loop repeat 12 do (feed-terminal (sb-ext:string-to-octets lines)))
+           (unwind-protect (nth-value 1 (vt:terminal-scrollbar (terminal-handle *terminal*)))
+             (close-terminal)))))
+  ;; It drops lines a few hundred at a time.
+  (check "a terminal keeps about as many lines as the setting says"
+         (< 9000 (rows-kept) 11000))
+  (check "and fewer if they'd take more memory than it may use"
+         (let ((*scrollback-megabytes* 2)) (< 40 (rows-kept) 4000))))
+
 ;;; Input from SDL
 
 (defmacro sent-by-events (&body events)

@@ -14,6 +14,9 @@
 (defvar *columns* 100 "How many cells wide the window is when it opens.")
 (defvar *lines* 30 "How many lines tall it is, without the bottom bar.")
 (defvar *scrollback-lines* 10000 "How many lines a new terminal keeps to scroll back to.")
+(defvar *scrollback-megabytes* 50
+  "The most memory a new terminal uses for those lines. If that's reached first, it keeps
+fewer. Memory is only taken as lines come in, and 10,000 of them need 10 to 40 MB.")
 
 (defclass terminal ()
   ((handle :accessor terminal-handle
@@ -100,7 +103,10 @@ there's no shell, only the text you give to FEED-TERMINAL."
           (terminal-render-state terminal) (vt:render-state-new)
           (terminal-row-iterator terminal) (vt:row-iterator-new)
           (terminal-row-cells terminal) (vt:row-cells-new))
-    (vt:set-scrollback (terminal-handle terminal) :lines *scrollback-lines*)
+    ;; Without :BYTES, libghostty-vt stops at 10,000 of them, which is a few hundred lines.
+    (vt:set-scrollback (terminal-handle terminal)
+                       :lines *scrollback-lines*
+                       :bytes (round (* *scrollback-megabytes* 1000000)))
     (vt:terminal-set-write-pty (terminal-handle terminal) (cffi:callback write-pty-callback))
     (make-screen terminal)
     (let ((*terminal* terminal)) (update-colors))
