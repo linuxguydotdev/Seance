@@ -48,7 +48,7 @@ that aren't in this table go to the shell.
 |---|---|
 | Option-X | Run a command by name. Type to filter, arrows to choose. |
 | Option-: | Evaluate Lisp inside the terminal. Up arrow brings back earlier lines. |
-| Cmd-H | Help: the keys after it are below |
+| Option-H | Help: the keys after it are below |
 | Cmd-, and Cmd-R | Open `init.lisp`, and load it again |
 | Cmd-C, Cmd-V | Copy (drag to select), paste |
 | Cmd-= , Cmd-- | Bigger, smaller text |
@@ -73,7 +73,7 @@ Emacs. Press it, let go, and then type one of these:
 | Tab then 1 to 9, ], [ | Go to that tab, the next, the previous |
 | O then F | New window |
 | Q then F | Close this window |
-| H and a letter | Help, as after Cmd-H |
+| H and a letter | Help, as after Option-H |
 | : and ; | Run a command by name, evaluate Lisp |
 | Q then Q | Close Seance |
 
@@ -84,7 +84,7 @@ If another app has Option-Space, choose another key in `init.lisp`, and add your
 (define-key *leader-map* "o l" 'open-link)
 ```
 
-To start a group of your own, say what it's for. Cmd-H B shows that next to the key, and
+To start a group of your own, say what it's for. Option-H B shows that next to the key, and
 so does the `which-key` plugin:
 
 ```lisp
@@ -145,7 +145,7 @@ as "ended". Closing the last window quits. To change that, put these in `init.li
 
 ## Help
 
-Cmd-H and then one of these, the letters Emacs has after C-h:
+Option-H and then one of these, the letters Emacs has after C-h:
 
 | Key | Does |
 |---|---|
@@ -162,15 +162,15 @@ with the docstrings you give them, and variables show their value now. It also c
 libghostty-vt (`vt:`) and Common Lisp. While it's open, it covers every pane, Q or Cmd-W closes it, S opens the source
 in your editor and Cmd-C copies the text. The shell keeps running underneath.
 
-macOS uses Cmd-H to hide an app. In Seance, that's only in the Seance menu, unless you
-move help to another key:
+To have help on another key, such as Cmd-H, put this in `init.lisp`:
 
 ```lisp
-(define-key *global-map* "M-h" *help-keys*)
-(define-key *global-map* "s-h" nil)     ; so Cmd-H hides Seance
+(define-key *global-map* "s-h" *help-keys*)
+(define-key *global-map* "M-h" nil)     ; so Option-H goes to the shell
 ```
 
-That goes for every key in the menu bar: Cmd-H, Cmd-Option-H, Cmd-M, Cmd-W, Cmd-Q and
+macOS uses Cmd-H to hide an app, and it does in Seance too while nothing is bound to it. That
+goes for every key in the menu bar: Cmd-H, Cmd-Option-H, Cmd-M, Cmd-W, Cmd-Q and
 Ctrl-Cmd-F. A key you bind is Seance's, and one you unbind is macOS's again, at once. Cmd-` isn't
 in the menu bar, but if you unbind it, macOS switches windows with it. Keys that macOS handles
 before any app sees them, such as Cmd-Tab and Cmd-Space, can't be bound.
@@ -398,7 +398,7 @@ on the ones above it.
 | `events.lisp` | What SDL says happened, passed on to `keys.lisp` and `mouse.lisp` |
 | `windows.lisp` | Opening, closing and going between windows, and the settings for that |
 | `develop.lisp` | Commands for changing Seance: Option-:, find source, load init, restore, plugins, the Sly server |
-| `help.lisp` | Cmd-H: looking up what's defined, and `show-help`, which puts it on screen |
+| `help.lisp` | Option-H: looking up what's defined, and `show-help`, which puts it on screen |
 | `bindings.lisp` | The default keys, all in one place |
 | `mac.lisp` | What only macOS has: calling Objective-C, sharing keys with the menu bar, and the Dock icon |
 | `main.lisp` | `start`, and the frame loop: input, the shells, and drawing every window |

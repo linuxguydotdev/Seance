@@ -126,9 +126,9 @@
   "a" 'search-help
   "e" 'view-messages
   "?" 'help-for-help
-  "s-h" 'help-for-help)
+  "M-h" 'help-for-help)
 
-(define-key *global-map* "s-h" *help-keys*)
+(define-key *global-map* "M-h" *help-keys*)
 (define-key *leader-map* "h" *help-keys*)
 
 ;;; While help is open

@@ -25,7 +25,7 @@
                (:file "events")       ; keys and the mouse, from SDL to keys and mouse
                (:file "windows")      ; opening, closing and going between windows
                (:file "develop")      ; changing Seance while it runs
-               (:file "help")         ; reading about all of it, after Cmd-H
+               (:file "help")         ; reading about all of it, after Option-H
                (:file "bindings")     ; the default keys
                (:file "mac" :if-feature :darwin) ; what only macOS has
                (:file "main")         ; startup and the frame loop

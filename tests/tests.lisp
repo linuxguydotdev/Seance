@@ -269,8 +269,8 @@
 
 ;;; Reading help
 
-(check "Cmd-H F asks for a function and shows it"
-       (progn (handle-key "s-h" :modifiers '(:super))
+(check "Option-H F asks for a function and shows it"
+       (progn (handle-key "M-h" :modifiers '(:meta))
               (handle-key "f" :text "f")
               (loop for character across "test-helper"
                     do (handle-key (string character) :text (string character)))
@@ -279,13 +279,13 @@
                    (null (current-message)))))  ; so the bar says how to close it
 (check "typing doesn't reach the shell while help covers it"
        (and (null (sent-by (handle-key "x" :code 27 :text "x"))) *help*))
-(check "Cmd-H K shows the next key's command, also from help"
-       (progn (handle-key "s-h" :modifiers '(:super))
+(check "Option-H K shows the next key's command, also from help"
+       (progn (handle-key "M-h" :modifiers '(:meta))
               (handle-key "k" :text "k")
               (handle-key "s-c" :modifiers '(:super))
               (eq 'help-copy (help-page-symbol *help*))))
-(check "Cmd-H B finds a prefix by its description, and lists its keys"
-       (progn (handle-key "s-h" :modifiers '(:super))
+(check "Option-H B finds a prefix by its description, and lists its keys"
+       (progn (handle-key "M-h" :modifiers '(:meta))
               (handle-key "b" :text "b")
               (loop for character across "+6 more buffers"
                     do (handle-key (if (char= character #\Space) "SPC" (string character))
@@ -307,13 +307,11 @@
 
 (let ((*system-keys* '("s-h" "s-m")))
   (check "a key is Seance's while it's bound, and the system's after that"
-         (and (key-in-use-p "s-h")
-              (progn (define-key *global-map* "M-h" *help-keys*)
-                     (define-key *global-map* "s-h" nil)
-                     (not (key-in-use-p "s-h")))
+         (and (not (key-in-use-p "s-h")) ; help is on Option-H
               (progn (define-key *global-map* "s-h" 'test-command)
-                     (eq t (key-in-use-p "s-h")))))
-  (define-key *global-map* "s-h" nil)
+                     (eq t (key-in-use-p "s-h")))
+              (progn (define-key *global-map* "s-h" nil)
+                     (not (key-in-use-p "s-h")))))
   (check "Seance says nothing about a key that the system acts on"
          (progn (clear-message)
                 (handle-key "s-m" :modifiers '(:super))
@@ -321,7 +319,7 @@
   (check "but does about one that nobody does"
          (progn (handle-key "s-u" :modifiers '(:super))
                 (search "isn't bound" (current-message))))
-  (check "help works after another key, and more help leaves it open"
+  (check "help says which key it follows, and more help leaves it open"
          (progn (handle-key "M-h" :modifiers '(:meta))
                 (handle-key "?" :text "?")
                 (and *help* (search "Press M-h," (help-page-text *help*))
@@ -332,9 +330,7 @@
   (check "describing a system key says whose it is"
          (progn (handle-key "s-h" :modifiers '(:super))
                 (search "the system" (current-message))))
-  (call-command 'close-help)
-  (define-key *global-map* "M-h" nil)
-  (define-key *global-map* "s-h" *help-keys*))
+  (call-command 'close-help))
 
 ;;; Themes
 
@@ -575,7 +571,7 @@
 
     (run 'split-down)
     (let ((fifth *terminal*) (pane *pane*))
-      (handle-key "s-h" :modifiers '(:super))
+      (handle-key "M-h" :modifiers '(:meta))
       (handle-key "?" :text "?")
       (check "help can be opened from a pane"
              (and *help* (= 29 (help-rows)) (search "help-top" (help-page-text *help*))))
@@ -586,7 +582,7 @@
       (handle-key "s-w" :modifiers '(:super))
       (check "Cmd-W closes help, not the shell under it"
              (and (null *help*) (null *minibuffer*) (member fifth *terminals*)))
-      (handle-key "s-h" :modifiers '(:super))
+      (handle-key "M-h" :modifiers '(:meta))
       (handle-key "?" :text "?")
       (handle-key "s-[" :modifiers '(:super))
       (check "a pane key closes help and goes to the pane"

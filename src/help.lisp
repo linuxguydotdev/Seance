@@ -1,4 +1,4 @@
-;;;; help.lisp — reading about Seance inside Seance, on the keys after Cmd-H.
+;;;; help.lisp — reading about Seance inside Seance, on the keys after Option-H.
 ;;;;
 ;;;; It asks the running Lisp, not a list kept somewhere, so what init.lisp and
 ;;;; plugins define is here as soon as it's loaded. The first half looks things up
@@ -193,8 +193,8 @@ WITH-PREFIXES also lists the keys that others follow, as (keys . keymap)."
 unless its command is in *HELP-COMMANDS*.")
 
 (defvar *help-keys* (make-keymap)
-  "The keys for getting help, which follow Cmd-H. To have them after another key as well:
-(define-key *global-map* \"M-h\" *help-keys*).")
+  "The keys for getting help, which follow Option-H. To have them after another key as well:
+(define-key *global-map* \"s-h\" *help-keys*).")
 
 (defvar *help-commands*
   '(eval-expression find-function bigger-text smaller-text next-theme screenshot)
@@ -286,7 +286,7 @@ unless its command is in *HELP-COMMANDS*.")
         (message "This help isn't about one definition"))))
 
 ;;; ---------------------------------------------------------------------------
-;;; The commands after Cmd-H
+;;; The commands after Option-H
 
 (defun help-line (symbol &optional (kind (first (help-kinds symbol))))
   "How a name is listed when help asks for one."
