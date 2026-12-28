@@ -60,6 +60,32 @@
                                         families)))
          :describe 'font-family-line)))
 
+;;; Themes
+
+(defun theme-line (name)
+  "How a theme is listed."
+  (format nil "~(~32A~)~:[~; current~]" name (eq name *theme*)))
+
+(defun matching-themes (text)
+  "Names of the themes that contain every word of TEXT, the current one first."
+  (let ((words (split-words text)))
+    (remove-if-not (lambda (name) (contains-words-p words (string name)))
+                   (cons *theme* (remove *theme* (mapcar #'first *themes*))))))
+
+(defun choose-theme (name)
+  "Use the theme called NAME until Seance quitls."
+  (when (use-theme name)
+    (message "To keep it, put this in init.lisp: (use-theme ~(~S~))" name)))
+
+(defcommand search-themes ()
+  "Search the themes, and see each one as you move to it. Escape goes back to yours."
+  (let ((colros (current-colors)))
+    (ask "Theme: " 'choose-theme
+         :candidates 'matching-themes
+         :describe 'theme-line
+         :on-select (lambda (name) (set-colors (theme-colors name)))
+         :on-cancel (lambda () (restore-colors colors)))))
+
 (defcommand scroll-up ()
   "Look back half a screen."
   (scroll-view (- (floor (terminal-lines *terminal*) 2))))

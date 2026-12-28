@@ -162,6 +162,20 @@ or are the default ones."
           *divider-color* (getf colors :divider)
           *palette* palette)))
 
+(defparameter *theme-variables*
+  '(*foreground* *background* *bold-color* *cursor-color* *cursor-text-color*
+    *selection-color* *selection-text-color* *bar-foreground* *bar-background*
+    *divider-color* *palette*)
+  "Everything SET-COLORS sets.")
+
+(defun current-colors ()
+  "The colors in use now, for RESTORE-COLORS."
+  (mapcar #'symbol-value *theme-variables*))
+
+(defun restore-colors (colors)
+  "Go back to COLORS, from CURRENT-COLORS."
+  (mapc #'set *theme-variables* colors))
+
 (defcommand next-theme ()
   "Switch to the next color theme."
   (let* ((names (mapcar #'first *themes*))
