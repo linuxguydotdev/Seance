@@ -17,6 +17,7 @@ as a clock in the bottom bar, or a function you redefined. 0 waits for something
   ;; Before the window opens, so that it can set anything, *SLYNK-PORT* included.
   (with-lock (reporting-errors ("init.lisp") (load-quietly *init-file*)))
   (start-editor-server)
+  (sb-sys:enable-interrupt sb-unix:sigterm 'quit-on-signal)
   ;; C graphics code expects floating-point traps to be off.
   (sb-int:with-float-traps-masked (:invalid :divide-by-zero :overflow :underflow :inexact)
     (start-sdl)
@@ -31,6 +32,12 @@ as a clock in the bottom bar, or a function you redefined. 0 waits for something
                  do (frame)))
       (mapc #'close-terminal *terminals*)
       (mapc #'destroy-window *windows*))))
+
+(defun quit-on-signal (signal information context)
+  "The system asks every program to end this way. Lisp would leave the frame loop in the middle
+of what it's doing, and on Wayland that can hang."
+  (declare (ignore signal information context))
+  (setf *quit* t))
 
 ;;; ---------------------------------------------------------------------------
 ;;; The frame loop

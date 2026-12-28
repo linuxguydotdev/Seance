@@ -71,13 +71,17 @@ something calls (redraw), and one that changes once a minute (redraw 60)."
 
 (defun now ()
   "Seconds since some moment in the past, for measuring time."
-  (/ (get-internal-real-time) (float internal-time-units-per-second 1d0)))
+  ;; On Linux, Lisp's own clock only moves every 4 milliseconds, a quarter of a frame.
+  #+linux (multiple-value-bind (seconds nanoseconds) (sb-unix::clock-gettime 1)
+            (+ seconds (/ nanoseconds 1d9)))
+  #-linux (/ (get-internal-real-time) (float internal-time-units-per-second 1d0)))
 
 (defun message (control &rest arguments)
   "Show a line in the current window's bottom bar. Arguments are the same as FORMAT's."
   (let ((text (apply #'format nil control arguments)))
     (push text *messages*)
     (setf *shown-message* text *message-time* (now))
+    (redraw-after-other-thread)
     text))
 
 (defun current-message ()

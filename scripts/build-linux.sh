@@ -28,7 +28,8 @@ sbcl --noinform --non-interactive --load load.lisp \
   --eval '(mapc (function require) (list :sb-cltl2 :sb-introspect :sb-posix :sb-bsd-sockets :sb-sprof))' \
   --eval "(seance::save-app \"$folder/seance\")" >build/lisp.log 2>&1 ||
   { tail -40 build/lisp.log >&2; echo "Lisp couldn't save the app" >&2; exit 1; }
-cp vendor/cl-libghostty/libghostty-vt.so.1 init.lisp "$folder/"
+cp -L "${LIBGHOSTTY_VT:-vendor/cl-libghostty/libghostty-vt.so.1}" "$folder/libghostty-vt.so.1"
+cp init.lisp "$folder/"
 cp assets/icon.svg "$folder/seance.svg"
 cp -R src "$folder/src"
 archive=build/seance-$version-linux-$(uname -m).tar.gz

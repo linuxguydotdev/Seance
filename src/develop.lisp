@@ -244,6 +244,7 @@ NIL doesn't start a server. Set it in init.lisp.")
             do (handler-case
                    (let ((*standard-output* (make-broadcast-stream)))
                      (funcall start-slynk :port port)
+                     (redraw-after-evaluating)
                      (unless (= port *slynk-port*)
                        (message "Port ~D is taken, so Emacs can connect on port ~D"
                                 *slynk-port* port))
@@ -251,3 +252,9 @@ NIL doesn't start a server. Set it in init.lisp.")
                  (sb-bsd-sockets:address-in-use-error ())
                  (error (condition)
                    (return (message "No server for Emacs: ~A" condition))))))))
+
+(defun redraw-after-evaluating ()
+  "Draw each time Emacs has had something evaluated, since that may change what's on screen."
+  (let ((hook (find-symbol "*PRE-REPLY-HOOK*" (or (find-package :slynk) :cl))))
+    (when (and hook (boundp hook))
+      (pushnew 'redraw-after-other-thread (symbol-value hook)))))

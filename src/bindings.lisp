@@ -45,7 +45,13 @@
 #+linux
 (define-keys *global-map*
   "C-C" 'copy
-  "C-V" 'paste)
+  "C-V" 'paste
+  "S-<prior>" 'scroll-up
+  "S-<next>" 'scroll-down
+  "S-<end>" 'scroll-to-bottom
+  "C-=" 'bigger-text
+  "C-+" 'bigger-text
+  "C--" 'smaller-text)
 
 (define-prefix *leader-map* "t" "Text")
 (define-keys *leader-map*
@@ -203,4 +209,6 @@
 #+linux
 (define-keys *help-map*
   "C-W" 'close-help
+  "S-<next>" 'help-next-page
+  "S-<prior>" 'help-previous-page
   "C-C" 'help-copy)

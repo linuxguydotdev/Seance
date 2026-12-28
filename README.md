@@ -51,7 +51,7 @@ sudo apt install sbcl libsdl3-0 libsdl3-ttf-0 fontconfig fonts-dejavu-core gcc \
 
 SDL3 3.2 is enough. Quicklisp comes from [its own site](https://www.quicklisp.org/beta/).
 Then `./seance` starts it from source. The first time, that builds libghostty-vt, for which it
-downloads Zig. To make an app of it:
+downloads Zig. If you have version 1 of it already, name the file in `LIBGHOSTTY_VT` instead. To make an app of it:
 
 ```
 scripts/build-linux.sh --install
@@ -80,6 +80,8 @@ The keys with Cmd are only on the Mac. Linux has these instead, and the leader k
 | Ctrl-Shift-N, Ctrl-Shift-T | New window, new tab |
 | Ctrl-Shift-W | End this shell and close its pane |
 | Ctrl-Shift-Q | Close Seance |
+| Ctrl-+, Ctrl-- | Bigger, smaller text |
+| Shift-Page Up, Shift-Page Down, Shift-End | Scroll, and go back to the prompt |
 
 The others are the same on both. This is the Mac's list:
 
@@ -266,8 +268,7 @@ Open `src/draw.lisp`, find `draw-cursor`, and make the cursor a thin bar by chan
 (draw-rectangle (column-x column) (row-y row) 2 *cell-height* *cursor-color*)
 ```
 
-Put point in the function and press `C-c C-c`. The cursor changes within a second, or as soon
-as you press a key.
+Put point in the function and press `C-c C-c`. The cursor changes at once.
 
 **For good.** Put it in your `init.lisp`, which has more examples to uncomment.
 
@@ -401,8 +402,8 @@ lands on top. Sizes and places are in points, from the window's top left corner:
 (add-hook *frame-hook* 'draw-badge)
 ```
 
-Seance only draws when something happens: a key, the mouse, output from a shell, or a
-command or `with-lock` from Emacs. Otherwise it draws once a second, which is enough for a
+Seance only draws when something happens: a key, the mouse, output from a shell, or Lisp that
+Emacs evaluates. Otherwise it draws once a second, which is enough for a
 clock in the bottom bar. Something that moves asks for its next frame with `(redraw)`, and
 something that changes in half a second with `(redraw 0.5)`, each time it's drawn:
 

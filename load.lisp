@@ -3,9 +3,10 @@
 
 (let* ((here (uiop:pathname-directory-pathname *load-truename*))
        (binding (merge-pathnames "vendor/cl-libghostty/" here)))
-  (unless (probe-file (merge-pathnames #+darwin "libghostty-vt.1.dylib"
-                                        #-darwin "libghostty-vt.so.1"
-                                        binding))
+  (unless (or (uiop:getenvp "LIBGHOSTTY_VT") ; the name of one that's built already
+              (probe-file (merge-pathnames #+darwin "libghostty-vt.1.dylib"
+                                           #-darwin "libghostty-vt.so.1"
+                                           binding)))
     (format t "Building libghostty-vt (once, about a minute)...~%")
     (uiop:run-program (list "sh" (namestring (merge-pathnames "libghostty.sh" binding)))
                       :output t :error-output t))
