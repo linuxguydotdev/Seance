@@ -74,9 +74,9 @@ OPTIONS are the other slots of a MINIBUFFER: :candidates, :describe, :history."
 (defun minibuffer-key (key text)
   "Handle a key while a prompt is open."
   (let* ((prompt *minibuffer*)
-        (old (minibuffer-text *minibuffer*))
-        (on-select (minibuffer-on-select prompt))
-        (before (when on-select (selected-candidate))))
+         (old (minibuffer-text *minibuffer*))
+         (on-select (minibuffer-on-select prompt))
+         (before (when on-select (selected-candidate))))
     (cond ((member key '("ESC" "C-g") :test #'string=) (cancel-minibuffer))
           ((string= key "RET") (minibuffer-submit))
           ((string= key "DEL")
