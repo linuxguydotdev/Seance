@@ -7,13 +7,13 @@
 (defcommand copy ()
   "Copy the selected text."
   (let ((text (selected-text)))
-    (cond (text (rl-set-clipboard-text text)
+    (cond (text (setf (clipboard-text) text)
                 (message "Copied ~D character~:P" (length text)))
           (t (message "Nothing is selected. Drag over some text first.")))))
 
 (defcommand paste ()
   "Paste the clipboard into the shell."
-  (let ((bytes (sb-ext:string-to-octets (or (rl-clipboard-text) "") :external-format :utf-8)))
+  (let ((bytes (sb-ext:string-to-octets (clipboard-text) :external-format :utf-8)))
     (when (plusp (length bytes))
       (send-bytes (vt:paste-encode bytes :bracketed (terminal-mode-p 2004)))
       (scroll-view-to-bottom))))

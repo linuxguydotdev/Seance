@@ -6,8 +6,8 @@
 
 (defvar *scroll-speed* 3 "Lines per notch of the wheel.")
 (defvar *wheel-remainder* 0.0)
-(defvar *buttons* '() "Mouse buttons that were down on the last frame.")
-(defvar *mouse-cell* nil "(row column) of the mouse on the last frame.")
+(defvar *buttons* '() "Mouse buttons that were down the last time the mouse did something.")
+(defvar *mouse-cell* nil "(row column) of the mouse the last time it did something.")
 (defvar *drag-start* nil "Where the left button went down.")
 (defvar *mouse-encoder* nil)
 (defvar *mouse-event* nil)
@@ -22,14 +22,8 @@
         (max 0 (min (1- (terminal-columns *terminal*))
                     (floor (- x (column-x 0)) *cell-width*)))))
 
-(defun read-mouse ()
-  (handle-mouse (rl-mouse-x) (rl-mouse-y)
-                (loop for (code name) in '((0 :left) (1 :right) (2 :middle))
-                      when (rl-mouse-down-p code) collect name)
-                (rl-mouse-wheel)))
-
 (defun handle-mouse (x y buttons wheel)
-  "The mouse goes through here on every frame. BUTTONS are the ones that are down."
+  "Everything the mouse does goes through here. BUTTONS are the ones that are down."
   (let ((pressed (set-difference buttons *buttons*))
         (released (set-difference *buttons* buttons))
         (divider (unless *help* (divider-at x y))))
@@ -52,15 +46,11 @@
            (let* ((*pane* *mouse-pane*) (*terminal* (pane-terminal *pane*)))
              (handle-pane-mouse (mouse-cell x y) pressed released wheel))))))
 
-(defvar *shown-mouse-cursor* 0)
-
 (defun show-mouse-cursor (divider)
   "Show arrows while the mouse is on a DIVIDER, and the usual pointer otherwise."
-  (let ((cursor (cond ((null divider) 0)
-                      ((eq :right (split-direction (first divider))) 5)
-                      (t 6))))
-    (unless (= cursor *shown-mouse-cursor*)
-      (rl-set-mouse-cursor (setf *shown-mouse-cursor* cursor)))))
+  (set-mouse-cursor (cond ((null divider) :arrow)
+                          ((eq :right (split-direction (first divider))) :left-right)
+                          (t :up-down))))
 
 (defun handle-pane-mouse (cell pressed released wheel)
   "Give the mouse to the current pane. *BUTTONS* are the ones that are down."
@@ -95,8 +85,8 @@
         ((full-screen-program-p)        ; less and man scroll with the arrow keys
          (loop repeat (abs rows)
                do (if (plusp rows)
-                      (send-key "<up>" :code 265)
-                      (send-key "<down>" :code 264))))
+                      (send-key "<up>" :code 82)
+                      (send-key "<down>" :code 81))))
         (t (setf (terminal-selection *terminal*) nil)
            (scroll-view (- rows)))))
 

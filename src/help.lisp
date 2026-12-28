@@ -270,7 +270,7 @@ unless its command is in *HELP-COMMANDS*.")
 (defcommand help-copy ()
   "Copy all of the help that's open."
   (when *help*
-    (rl-set-clipboard-text (help-page-text *help*))
+    (setf (clipboard-text) (help-page-text *help*))
     (message "Copied this help")))
 
 (defcommand help-source ()

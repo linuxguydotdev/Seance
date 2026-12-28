@@ -19,7 +19,7 @@
     (setf *in-app* t
           *seance-directory* (merge-pathnames "Resources/" contents)
           *default-pathname-defaults* (user-homedir-pathname))
-    (load-libraries (merge-pathnames "Frameworks/" contents)))
+    (load-bundled-libraries (merge-pathnames "Frameworks/" contents)))
   (load-lisp-init)
   (start)
   (sb-ext:exit :code 0 :abort t))

@@ -166,10 +166,10 @@
 
 (check "keys become the right bytes"
        (equal '(3 27 98 27 91 65 13)
-              (sent-by (handle-key "C-c" :code 67 :modifiers '(:control) :text "c")
-                       (handle-key "M-b" :code 66 :modifiers '(:meta) :text "b")
-                       (handle-key "<up>" :code 265)
-                       (handle-key "RET" :code 257))))
+              (sent-by (handle-key "C-c" :code 6 :modifiers '(:control) :text "c")
+                       (handle-key "M-b" :code 5 :modifiers '(:meta) :text "b")
+                       (handle-key "<up>" :code 82)
+                       (handle-key "RET" :code 40))))
 (check "bound keys don't reach the shell"
        (progn (define-key *global-map* "s-<f12>" 'test-command)
               (and (null (sent-by (handle-key "s-<f12>" :modifiers '(:super))))
@@ -181,6 +181,39 @@
                     do (handle-key (string character) :text (string character)))
               (handle-key "RET")
               (string= "3" (first *messages*))))
+
+;;; Input from SDL
+
+(defmacro sent-by-events (&body events)
+  "What the shell gets from EVENTS, each (type (accessor-type byte value)...), as text."
+  `(map 'string #'code-char
+        (sent-by (cffi:with-foreign-object (event :uint8 128)
+                   (dolist (parts (list ,@events))
+                     (dotimes (i 128) (setf (cffi:mem-aref event :uint8 i) 0))
+                     (loop for (type byte value) in (cons (list :uint32 0 (first parts))
+                                                          (rest parts))
+                           do (setf (cffi:mem-ref event type byte) value))
+                     (handle-event event))))))
+
+(defun key-event (scancode key &optional (modifiers 0))
+  (list sdl:+key-down+ (list :int32 24 scancode) (list :uint32 28 key)
+        (list :uint16 32 modifiers)))
+
+(cffi:with-foreign-string (typed "é")
+  (let ((text (list sdl:+text-input+ (list :pointer 24 typed)))
+        (key-up (list sdl:+key-up+)))
+    (check "a key that types something waits for its text"
+           (equal (list "" (map 'string #'code-char '(195 169)))
+                  (list (sent-by-events (key-event 8 101))
+                        (sent-by-events (key-event 8 101) text))))
+    (check "text after a Ctrl key doesn't count, until the key is let go"
+           (equal (map 'string #'code-char '(5 195 169))
+                  (sent-by-events (key-event 8 101 sdl:+control+) text key-up text)))
+    (check "Caps Lock works as Escape if the system says so"
+           (equal (string (code-char 27)) (sent-by-events (key-event 57 27))))
+    (check "a modifier by itself sends nothing"
+           (equal "" (sent-by-events (key-event 224 (logior (ash 1 30) 224)))))))
+(release-key)
 
 ;;; The leader key
 
@@ -201,7 +234,7 @@
               (progn (press "q") (null *help*))))
   (use-leader-key "M-m")
   (check "the leader key can be another one, and gives back the first"
-         (and (equal '(27 32) (sent-by (handle-key "M-SPC" :code 32 :modifiers '(:meta)
+         (and (equal '(27 32) (sent-by (handle-key "M-SPC" :code 44 :modifiers '(:meta)
                                                            :text " ")))
               (null (sent-by (press "M-m" "z" "t")))))
   (define-key *global-map* "M-m" 'test-command)
@@ -223,7 +256,7 @@
               (and *help* (eq 'test-helper (help-page-symbol *help*))
                    (null (current-message)))))  ; so the bar says how to close it
 (check "typing doesn't reach the shell while help covers it"
-       (and (null (sent-by (handle-key "x" :code 88 :text "x"))) *help*))
+       (and (null (sent-by (handle-key "x" :code 27 :text "x"))) *help*))
 (check "Cmd-H K shows the next key's command, also from help"
        (progn (handle-key "s-h" :modifiers '(:super))
               (handle-key "k" :text "k")

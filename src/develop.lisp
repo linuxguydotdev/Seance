@@ -171,11 +171,13 @@ built from if this Mac has it, and otherwise the app's own copy, which is read-o
       (message "Loaded ~A" (file-namestring *init-file*)))))
 
 (defvar *source-files*
-  ;; Loading raylib.lisp again would load the C libraries twice, and the others
+  ;; Loading sdl.lisp again would load the C libraries twice, and the others
   ;; have nothing to restore.
-  (remove-if (lambda (name) (member name '("package" "raylib" "app") :test #'string=))
-             (mapcar #'asdf:component-name
-                     (asdf:component-children (asdf:find-system :seance))))
+  (loop for file in (asdf:component-children (asdf:find-system :seance))
+        for name = (asdf:component-name file)
+        unless (or (member name '("package" "sdl" "app") :test #'string=)
+                   (not (uiop:featurep (or (asdf::component-if-feature file) :common-lisp))))
+          collect name)
   "The files RESTORE-FUNCTIONS loads, from the list in seance.asd.")
 
 (defcommand restore-functions ()

@@ -70,7 +70,8 @@ sbcl --noinform --non-interactive --load load.lisp \
   --eval "(seance::save-app \"$C/lib/sbcl/sbcl.core\")" >"$WORK/lisp.log" 2>&1 ||
   { tail -40 "$WORK/lisp.log" >&2; die "Lisp couldn't save the app"; }
 cp "$SBCL" "$C/MacOS/$NAME"
-cp -L "$(brew --prefix raylib)/lib/libraylib.dylib" vendor/cl-libghostty/libghostty-vt.1.dylib "$C/Frameworks/"
+cp -L "$(brew --prefix sdl3)/lib/libSDL3.0.dylib" "$(brew --prefix sdl3_ttf)/lib/libSDL3_ttf.0.dylib" \
+      vendor/cl-libghostty/libghostty-vt.1.dylib "$C/Frameworks/"
 cp src/*.lisp "$C/Resources/src/"
 cp init.lisp "$C/Resources/"
 chmod -R u+w "$APP"
@@ -93,7 +94,9 @@ bundle_deps() {
     install_name_tool -change "$lib" "@executable_path/../Frameworks/$base" "$1" 2>/dev/null
   done
 }
-install_name_tool -id @rpath/libraylib.dylib "$C/Frameworks/libraylib.dylib" 2>/dev/null
+for base in libSDL3.0.dylib libSDL3_ttf.0.dylib; do
+  install_name_tool -id "@rpath/$base" "$C/Frameworks/$base" 2>/dev/null
+done
 for f in "$C/MacOS/$NAME" "$C/Frameworks/"*.dylib; do bundle_deps "$f"; done
 for f in "$C/MacOS/$NAME" "$C/Frameworks/"*.dylib; do
   [[ -z "$(homebrew_deps "$f")" ]] || die "$f still needs $(homebrew_deps "$f")"

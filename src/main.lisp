@@ -1,5 +1,5 @@
-;;;; main.lisp — opening the window and running the frame loop. raylib can only have one
-;;;; window, so each window is a Seance of its own, and NEW-WINDOW starts another.
+;;;; main.lisp — opening the window and running the frame loop. For now each window is a
+;;;; Seance of its own, and NEW-WINDOW starts another.
 
 (in-package :seance)
 
@@ -17,53 +17,25 @@
   (start-editor-server)
   ;; C graphics code expects floating-point traps to be off.
   (sb-int:with-float-traps-masked (:invalid :divide-by-zero :overflow :underflow :inexact)
-    (rl-set-trace-log-level 5)
-    (rl-set-config-flags (logior #x4 #x40 #x2000)) ; resizable, vsync, high DPI
-    (rl-init-window 900 600 "Seance")
-    (rl-set-exit-key 0)                 ; Escape belongs to the shell
-    (reporting-errors ("Menu") (free-menu-key "h"))
+    (start-sdl)
+    (open-window "Seance" 900 600)
+    #+darwin (reporting-errors ("Menu") (free-menu-keys))
     (unwind-protect
          (progn
            (with-lock
              (update-font)
-             (rl-set-window-size (ceiling (+ (* 2 *padding*) (* *columns* *cell-width*)))
-                                 (ceiling (+ (* 2 *padding*) (* *lines* *cell-height*)
-                                             *cell-height* 4)))
+             (resize-window (ceiling (+ (* 2 *padding*) (* *columns* *cell-width*)))
+                            (ceiling (+ (* 2 *padding*) (* *lines* *cell-height*)
+                                        *cell-height* 4)))
              (reporting-errors ("Window") (place-window))
              (open-terminal)
              (show-current-terminal)
              (fit-to-window)
              (run-hook *startup-hook*))
-           (loop until (or *quit* (rl-window-should-close))
+           (loop until *quit*
                  do (frame)))
       (mapc #'close-terminal *terminals*)
-      (rl-close-window))))
-
-(defmacro objc-send (type object selector &rest arguments)
-  "What [object selector: argument] does in Objective-C, returning a TYPE."
-  `(cffi:foreign-funcall
-    "objc_msgSend" :pointer ,object
-    :pointer (cffi:foreign-funcall "sel_registerName" :string ,selector :pointer)
-    ,@arguments ,type))
-
-(defun free-menu-key (letter)
-  "Keep the menu bar from taking Cmd-LETTER, so it arrives here as a key press. The
-menu item stays: Hide Seance still works from the menu."
-  (flet ((class-named (name) (cffi:foreign-funcall "objc_getClass" :string name :pointer))
-         (items (menu)
-           ;; Sending to a null pointer returns 0, so an item without a menu is fine.
-           (loop for i below (objc-send :long menu "numberOfItems")
-                 collect (objc-send :pointer menu "itemAtIndex:" :long i))))
-    (let ((application (objc-send :pointer (class-named "NSApplication") "sharedApplication"))
-          (nothing (objc-send :pointer (class-named "NSString") "string")))
-      (dolist (menu (items (objc-send :pointer application "mainMenu")))
-        (dolist (item (items (objc-send :pointer menu "submenu")))
-          (when (and (string= letter (objc-send :string
-                                                (objc-send :pointer item "keyEquivalent")
-                                                "UTF8String"))
-                     (= (ash 1 20)      ; Cmd and nothing else
-                        (objc-send :unsigned-long item "keyEquivalentModifierMask")))
-            (objc-send :void item "setKeyEquivalent:" :pointer nothing)))))))
+      (close-window))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; More windows
@@ -75,25 +47,16 @@ menu item stays: Hide Seance still works from the menu."
   (mapcar (lambda (word) (parse-integer word :junk-allowed t)) (split-words text)))
 
 (defun next-window-place ()
-  "Where a new window's top left corner goes, as \"X Y\". Cocoa measures Y upward."
-  ;; The frame is \"x y width height\" and then the screen's. As text, because we don't
-  ;; have a way to get a struct.
-  (destructuring-bind (x y width height &rest screen)
-      (integers-in (objc-send :string
-                              (objc-send :pointer (rl-window-handle) "stringWithSavedFrame")
-                              "UTF8String"))
-    (declare (ignore width screen))
-    (format nil "~D ~D" (+ x *window-offset*) (- (+ y height) *window-offset*))))
+  "Where a new window's top left corner goes, as \"X Y\"."
+  (multiple-value-bind (x y) (window-position)
+    (format nil "~D ~D" (+ x *window-offset*) (+ y *window-offset*))))
 
 (defun place-window ()
   "Move this window to where the one that opened it said, if one did."
   (let ((place (integers-in (or (sb-posix:getenv "SEANCE_WINDOW_PLACE") ""))))
     (sb-posix:unsetenv "SEANCE_WINDOW_PLACE") ; so programs in the shell don't get it
     (when (= 2 (length place))
-      ;; An NSPoint is passed as two doubles. Unlike setFrameTopLeftPoint, this keeps the
-      ;; window on the screen: past the bottom, it starts again at the top.
-      (objc-send :void (rl-window-handle) "cascadeTopLeftFromPoint:"
-                 :double (float (first place) 1d0) :double (float (second place) 1d0)))))
+      (move-window (first place) (second place)))))
 
 (defun new-window-command (place)
   "The program and arguments that start another Seance, with its window at PLACE."
@@ -123,32 +86,49 @@ menu item stays: Hide Seance still works from the menu."
 ;;; ---------------------------------------------------------------------------
 ;;; The frame loop
 
+(defvar *frame-start* 0 "When the last frame began.")
+
 (defun frame ()
-  "One turn of the loop: take input, update, draw."
-  (rl-begin-drawing)
-  (unwind-protect
-       (with-lock
-         (reporting-errors ("Input") (read-keyboard) (read-mouse))
-         (dolist (*terminal* *terminals*) (update-colors))
-         (serve-shells)
-         (reporting-errors ("Panes") (show-current-terminal))
-         (reporting-errors ("Font") (update-font))
-         (reporting-errors ("Resize") (fit-to-window))
-         (when *terminal*
-           (reporting-errors ("Screen")
-             (dolist (pane (tab-panes))
-               (let ((*terminal* (pane-terminal pane))) (update-screen))))
-           (reporting-errors ("Drawing") (draw-frame))
-           (run-hook *frame-hook*)
-           (update-window-title))
-         (rl-set-target-fps (if (< (- (now) *last-activity*) 2)
-                                *frames-per-second*
-                                *idle-frames-per-second*))
-         (when *screenshot-wanted*
-           (setf *screenshot-wanted* nil)
-           (reporting-errors ("Screenshot") (save-screenshot
-                                             (user-file "seance-screenshot.png")))))
-    (rl-end-drawing)))                  ; waits for the next frame, without the lock
+  "One turn of the loop: take input, update, draw, and wait for the next one."
+  (setf *frame-start* (now))
+  (with-lock
+    (reporting-errors ("Input") (follow-option-setting) (read-events))
+    (draw-window))
+  (wait-for-next-frame))                ; without the lock, so others get a turn
+
+(defun wait-for-next-frame ()
+  "Wait as long as *FRAMES-PER-SECOND* says. After that, an event ends the wait, so that a
+key shows up at once even when little is happening."
+  (flet ((left (frames-per-second)
+           (- (+ *frame-start* (/ 1d0 frames-per-second)) (now))))
+    (sleep (max 0 (left *frames-per-second*)))
+    (when (> (- (now) *last-activity*) 2)
+      (wait-for-event (left *idle-frames-per-second*)))))
+
+(defun draw-window ()
+  "Bring everything up to date with the shells and the window's size, and draw it."
+  (measure-window)
+  (dolist (*terminal* *terminals*) (update-colors))
+  (serve-shells)
+  (reporting-errors ("Panes") (show-current-terminal))
+  (reporting-errors ("Font") (update-font))
+  (reporting-errors ("Resize") (fit-to-window))
+  (when *terminal*
+    (reporting-errors ("Screen")
+      (dolist (pane (tab-panes))
+        (let ((*terminal* (pane-terminal pane))) (update-screen))))
+    (reporting-errors ("Drawing") (draw-frame))
+    (run-hook *frame-hook*)
+    (reporting-errors ("Title") (set-window-title (terminal-label))))
+  (when *screenshot-wanted*
+    (setf *screenshot-wanted* nil)
+    (reporting-errors ("Screenshot")
+      (message "Saved ~A" (save-picture (user-file "seance-screenshot.png")))))
+  (reporting-errors ("Drawing") (show-drawing)))
+
+(defun redraw-while-resizing ()
+  "Called while you drag an edge of the window, when macOS doesn't let FRAME go on."
+  (with-lock (draw-window)))
 
 (defun serve-shells ()
   "Exchange bytes with every shell, shown or not. Quit when the last one exits."
@@ -159,21 +139,6 @@ menu item stays: Hide Seance still works from the menu."
                           (read-shell-output))))
       (close-terminal terminal)))
   (unless *terminals* (setf *quit* t)))
-
-(defun save-screenshot (file)
-  (rl-draw-now)
-  (rl-take-screenshot file)
-  ;; On a Retina screen raylib 6 saves a picture that's twice too big, with the
-  ;; window in the bottom left corner, so cut that out.
-  (when (> *scale* 1)
-    (let ((width (round (* (window-width) *scale*)))
-          (height (round (* (window-height) *scale*))))
-      ;; sips ignores an offset of 0, so start one pixel in.
-      (sb-ext:run-program "/usr/bin/sips"
-                          (list "-c" (princ-to-string height) (princ-to-string (1- width))
-                                "--cropOffset" (princ-to-string (round (* height (1- *scale*))))
-                                "1" file))))
-  (message "Saved ~A" file))
 
 (defun fit-to-window ()
   "Divide the window among the current tab's panes, and make every terminal in it as
@@ -189,11 +154,3 @@ many cells wide and tall as its pane has room for. The others wait until they're
       (unless (and (= columns (terminal-columns *terminal*))
                    (= lines (terminal-lines *terminal*)))
         (resize-terminal columns lines width height)))))
-
-(defvar *shown-title* nil)
-
-(defun update-window-title ()
-  (let ((title (terminal-label)))
-    (unless (equal title *shown-title*)
-      (setf *shown-title* title)
-      (rl-set-window-title title))))

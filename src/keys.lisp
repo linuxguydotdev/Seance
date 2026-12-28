@@ -7,49 +7,28 @@
   "T makes Option-B send M-b, as shells and Emacs expect. NIL types the special
 character that macOS puts on it.")
 
-;;; raylib key code, Emacs name, libghostty-vt name
+;;; SDL's number for where the key is, Emacs name, libghostty-vt name
 (defparameter *special-keys*
-  '((256 "ESC" :escape) (257 "RET" :enter) (258 "TAB" :tab) (259 "DEL" :backspace)
-    (260 "<insert>" :insert) (261 "<deletechar>" :delete) (262 "<right>" :arrow-right)
-    (263 "<left>" :arrow-left) (264 "<down>" :arrow-down) (265 "<up>" :arrow-up)
-    (266 "<prior>" :page-up) (267 "<next>" :page-down) (268 "<home>" :home) (269 "<end>" :end)
-    (290 "<f1>" :f1) (291 "<f2>" :f2) (292 "<f3>" :f3) (293 "<f4>" :f4) (294 "<f5>" :f5)
-    (295 "<f6>" :f6) (296 "<f7>" :f7) (297 "<f8>" :f8) (298 "<f9>" :f9) (299 "<f10>" :f10)
-    (300 "<f11>" :f11) (301 "<f12>" :f12) (335 "RET" :numpad-enter)))
+  '((41 "ESC" :escape) (40 "RET" :enter) (43 "TAB" :tab) (42 "DEL" :backspace)
+    (73 "<insert>" :insert) (76 "<deletechar>" :delete) (79 "<right>" :arrow-right)
+    (80 "<left>" :arrow-left) (81 "<down>" :arrow-down) (82 "<up>" :arrow-up)
+    (75 "<prior>" :page-up) (78 "<next>" :page-down) (74 "<home>" :home) (77 "<end>" :end)
+    (58 "<f1>" :f1) (59 "<f2>" :f2) (60 "<f3>" :f3) (61 "<f4>" :f4) (62 "<f5>" :f5)
+    (63 "<f6>" :f6) (64 "<f7>" :f7) (65 "<f8>" :f8) (66 "<f9>" :f9) (67 "<f10>" :f10)
+    (68 "<f11>" :f11) (69 "<f12>" :f12) (88 "RET" :numpad-enter)))
 
 (defparameter *punctuation-keys*
-  '((32 . :space) (39 . :quote) (44 . :comma) (45 . :minus) (46 . :period) (47 . :slash)
-    (59 . :semicolon) (61 . :equal) (91 . :bracket-left) (92 . :backslash)
-    (93 . :bracket-right) (96 . :backquote)))
-
-(defparameter *shifted* "`~1!2@3#4$5%6^7&8*9(0)-_=+[{]}\\|;:'\",<.>/?"
-  "Each character followed by the one Shift makes of it.")
-
-(defun shift-character (character)
-  (let ((position (position character *shifted*)))
-    (if (and position (evenp position))
-        (char *shifted* (1+ position))
-        (char-upcase character))))
+  '((44 . :space) (52 . :quote) (54 . :comma) (45 . :minus) (55 . :period) (56 . :slash)
+    (51 . :semicolon) (46 . :equal) (47 . :bracket-left) (49 . :backslash)
+    (48 . :bracket-right) (53 . :backquote)))
 
 (defun physical-key (code)
-  "The libghostty-vt name for a raylib key CODE."
+  "The libghostty-vt name for the key at CODE."
   (cond ((third (assoc code *special-keys*)))
         ((cdr (assoc code *punctuation-keys*)))
-        ((<= 65 code 90) (intern (string (code-char code)) :keyword))
-        ((<= 48 code 57) (intern (format nil "DIGIT-~D" (- code 48)) :keyword))
+        ((<= 4 code 29) (intern (string (code-char (+ code 61))) :keyword)) ; A to Z
+        ((<= 30 code 39) (intern (format nil "DIGIT-~D" (mod (- code 29) 10)) :keyword))
         (t :unidentified)))
-
-(defun base-character (code)
-  "What a printable key types without Shift, on the current keyboard layout."
-  (let ((name (rl-key-name code)))
-    (cond ((and name (= (length name) 1)) (char-downcase (char name 0)))
-          ((<= 32 code 126) (char-downcase (code-char code))))))
-
-(defun modifiers-down ()
-  "A list of :control, :meta, :shift and :super."
-  (flet ((down (left right) (or (rl-key-down-p left) (rl-key-down-p right))))
-    (append (when (down 341 345) '(:control)) (when (down 342 346) '(:meta))
-            (when (down 340 344) '(:shift)) (when (down 343 347) '(:super)))))
 
 (defun modifier-bits (modifiers)
   (loop for (name . bit) in `((:control . ,vt:+mod-ctrl+) (:meta . ,vt:+mod-alt+)
@@ -65,51 +44,40 @@ character that macOS puts on it.")
 ;;; ---------------------------------------------------------------------------
 ;;; Reading the keyboard
 
-(defvar *held-keys* '() "Codes of the keys being held down, for auto-repeat.")
-
-(defun next-text ()
-  "The next character macOS says was typed, as a string, or NIL."
-  (let ((code (rl-char-pressed)))
-    (when (plusp code) (string (code-char code)))))
-
-(defun read-keyboard ()
-  (let ((modifiers (modifiers-down)))
-    (loop for code = (rl-key-pressed)
-          until (zerop code)
-          unless (<= 340 code 348)      ; a modifier by itself
-            do (pushnew code *held-keys*)
-               (read-key code modifiers :press))
-    (setf *held-keys* (remove-if-not #'rl-key-down-p *held-keys*))
-    (dolist (code *held-keys*)
-      (when (rl-key-repeat-p code) (read-key code modifiers :repeat)))
-    ;; Text without a key of its own, from an input method or a dead key.
-    (loop for text = (next-text)
-          while text do (handle-key text :text text))))
+(defvar *typed-key* nil
+  "The key whose text comes next, as (code modifiers action), or :DONE if it was a command
+and any text that still comes for it doesn't count.")
 
 (defun read-key (code modifiers action)
+  "A key went down. If it only types something, READ-TEXT gets that right after this."
   (let ((special (second (assoc code *special-keys*)))
         (chord (intersection modifiers (if *option-is-meta*
                                            '(:control :meta :super)
                                            '(:control :super)))))
+    (setf *typed-key* (if (or special chord) :done (list code modifiers action)))
     (cond (special
            (handle-key (key-description special modifiers)
                        :code code :modifiers modifiers :action action))
           (chord
-           (loop while (next-text))     ; the character Option would have typed
-           (let ((character (base-character code)))
+           (let ((character (key-character code (member :shift modifiers))))
              (when character
-               (when (member :shift modifiers)
-                 (setf character (shift-character character)))
                (handle-key (key-description (if (char= character #\Space) "SPC" character)
                                             (remove :shift modifiers))
                            :code code :modifiers modifiers :action action
-                           :text (string character)))))
-          (t
-           (let ((text (next-text)))
-             (when text
-               (handle-key (if (string= text " ") "SPC" text)
+                           :text (string character))))))))
+
+(defun read-text (text)
+  "TEXT was typed: with the last key, or with an input method or a dead key."
+  (unless (eq *typed-key* :done)
+    (destructuring-bind (&optional code modifiers (action :press)) (shiftf *typed-key* nil)
+      (loop for character across text
+            do (handle-key (if (char= character #\Space) "SPC" (string character))
                            :code code :modifiers (intersection modifiers '(:shift))
-                           :action action :text text)))))))
+                           :action action :text (string character))))))
+
+(defun release-key ()
+  "A key went up, so no more text comes for it."
+  (setf *typed-key* nil))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Deciding what a key does
@@ -158,7 +126,7 @@ bytes, because they depend on modes the running program has set."
     (setf (cffi:mem-ref option-as-alt :int) (if *option-is-meta* 1 0))
     (cffi:foreign-funcall "ghostty_key_encoder_set" :pointer *key-encoder* :int 7
                                                     :pointer option-as-alt :int))
-  (let ((character (and code (not (assoc code *special-keys*)) (base-character code))))
+  (let ((character (and code (not (assoc code *special-keys*)) (key-character code))))
     (vt:key-event-set-action *key-event* action)
     (vt:key-event-set-key *key-event* (if code (physical-key code) :unidentified))
     (vt:key-event-set-mods *key-event* (modifier-bits modifiers))
