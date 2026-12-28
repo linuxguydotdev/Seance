@@ -147,8 +147,8 @@ press the key, and `:description` says what it's for:
   "g l" (send-string (format nil "git log~%")))
 ```
 
-Without a description, the lists of keys show the expression. A command has its docstring
-there. Since `define-keys` doesn't evaluate a call until the key is pressed, use `define-key`
+The lists of keys show only the description, or the expression if there's none. Option-H K
+shows both. A command has its name and docstring there. Since `define-keys` doesn't evaluate a call until the key is pressed, use `define-key`
 if a call has to work out what to bind: `(define-key map "w" (key-binding *leader-map* "w"))`.
 
 `define-prefix` works on any keymap, so `(define-prefix *global-map* "s-j" "Mine")` describes

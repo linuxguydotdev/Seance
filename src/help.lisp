@@ -336,15 +336,16 @@ unless its command is in *HELP-COMMANDS*.")
   (ask-for-help "Search help: " :documentation t))
 
 (defun binding-text (command)
-  "How what a key is bound to is listed, a keymap included: what it is, and what it's for."
+  "How what a key is bound to is listed, a keymap included: what it is, and what it's for.
+An expression that has a description is listed as only that."
   (if (hash-table-p command)
       (format nil "~24A ~@[~A~]" (format nil "+~D more" (hash-table-count command))
               (keymap-description command))
       (let ((summary (command-summary command)))
-        (if (and (string= summary "") (not (symbolp command)))
-            (command-name command)      ; there's room for all of it
-            (format nil "~24A ~A" (command-name command (unless (symbolp command) 24))
-                    summary)))))
+        (cond ((symbolp command) (format nil "~24A ~A" (command-name command) summary))
+              ((string= summary "") (command-name command)) ; there's room for all of it
+              ((key-action-p command) summary)
+              (t (format nil "~24A ~A" (command-name command 24) summary))))))
 
 (defun binding-line (binding)
   "How (keys . command), or (keys . keymap), is listed."

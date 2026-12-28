@@ -135,9 +135,10 @@
                 (eq group (key-binding map "g")) (null (key-binding map "h"))))
     (check "a failing expression is reported"
            (progn (call-command (key-binding map "f")) (search "oh dear" (first *messages*))))
-    (check "a list of keys has the description, or else the expression"
-           (and (search "Push a letter" (line "b")) (search "(push " (line "b"))
-                (search "A function" (line "c")) (search "Group" (line "g"))
+    (check "a list of keys has only the description, or else the expression"
+           (and (string= "Push a letter" (binding-text (key-binding map "b")))
+                (string= "A function" (binding-text (key-binding map "c")))
+                (search "Group" (line "g"))
                 (search "(push (* amount 10) *test-runs*)" (line "a"))
                 (search "test-command" (line "d")) (search "A test." (line "d"))))
     (check "help has both"
