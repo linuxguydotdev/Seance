@@ -9,21 +9,14 @@
 ;;; ---------------------------------------------------------------------------
 ;;; Building blocks
 
-(declaim (inline quad))
 (defun quad (x y width height u v u-width v-height color alpha)
-  (let ((x0 (float x 1f0)) (y0 (float y 1f0))
-        (x1 (float (+ x width) 1f0)) (y1 (float (+ y height) 1f0))
-        (u0 (/ u (float +atlas-size+ 1f0))) (v0 (/ v (float +atlas-size+ 1f0)))
-        (u1 (/ (+ u u-width) (float +atlas-size+ 1f0)))
-        (v1 (/ (+ v v-height) (float +atlas-size+ 1f0))))
-    (rl-set-texture *atlas*)
-    (rl-begin +quads+)
-    (rl-color (first color) (second color) (third color) alpha)
-    (rl-tex-coord u0 v0) (rl-vertex x0 y0)
-    (rl-tex-coord u0 v1) (rl-vertex x0 y1)
-    (rl-tex-coord u1 v1) (rl-vertex x1 y1)
-    (rl-tex-coord u1 v0) (rl-vertex x1 y0)
-    (rl-end)))
+  "Draw the part of the atlas that's U-WIDTH by V-HEIGHT pixels at U, V."
+  (let ((pixel (/ 1f0 +atlas-size+))
+        (level (/ 1f0 255)))
+    (destructuring-bind (red green blue) color
+      (add-quad *atlas* (float x 1f0) (float y 1f0) (float width 1f0) (float height 1f0)
+                (* u pixel) (* v pixel) (* u-width pixel) (* v-height pixel)
+                (* red level) (* green level) (* blue level) (* alpha level)))))
 
 (defun draw-rectangle (x y width height color &optional (alpha 255))
   "Fill a rectangle with its top left corner at X, Y. ALPHA 0 is clear, 255 is solid."

@@ -77,8 +77,6 @@
 ;;; ---------------------------------------------------------------------------
 ;;; Sizes
 
-(defun window-width () "In points." (rl-screen-width))
-(defun window-height () "In points." (rl-screen-height))
 (defun bar-y () "Top of the bottom bar." (- (window-height) *cell-height* 4))
 
 (defun pane-columns (pane)

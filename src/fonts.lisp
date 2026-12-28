@@ -8,8 +8,8 @@
 (defun first-existing-file (&rest files)
   (find-if #'probe-file files))
 
-(defvar *font* nil "A .ttf file. Collections (.ttc) don't work.")
-(defvar *bold-font* nil "A .ttf file for bold text.")
+(defvar *font* nil "A font file: .ttf, .otf, or the first font in a .ttc.")
+(defvar *bold-font* nil "A font file for bold text.")
 (defvar *fallback-fonts* '() "Where to look for characters the main font doesn't have.")
 
 (defun find-fonts ()
@@ -31,87 +31,105 @@
 ;;; one big texture, so a frame is one texture and a pile of rectangles.
 
 (defconstant +atlas-size+ 2048)
-(defconstant +quads+ 7)
-(defconstant +gray-alpha+ 2)
 
-(defvar *atlas* nil "Texture id.")
+(defvar *atlas* nil "The big texture.")
 (defvar *atlas-x* 0)
 (defvar *atlas-y* 0)
 (defvar *atlas-row-height* 0)
 (defvar *glyphs* (make-hash-table :test 'equal) "(character . bold) to GLYPH or :NONE.")
-(defvar *font-data* (make-hash-table :test 'equal) "File name to (pointer . size).")
+(defvar *open-fonts* (make-hash-table :test 'equal) "File name to an OPEN-FONT.")
 (defvar *loaded-font* nil "The settings the glyphs were made with.")
-(defvar *scale* 1.0 "Pixels per point: 2 on a Retina screen.")
 (defvar *cell-width* 10 "In points.")
 (defvar *cell-height* 20 "In points.")
 
 (defstruct glyph
   (x 0 :type fixnum) (y 0 :type fixnum)             ; place in the atlas
   (width 0 :type fixnum) (height 0 :type fixnum)
-  (left 0 :type fixnum) (top 0 :type fixnum)        ; offset inside the cell
-  (advance 0 :type fixnum))
+  (left 0 :type fixnum) (top 0 :type fixnum))       ; offset inside the cell
 
-(defun font-data (file)
-  "The contents of FILE in C memory, read once."
-  (or (gethash file *font-data*)
-      (with-open-file (in file :element-type '(unsigned-byte 8))
-        (let* ((size (file-length in))
-               (bytes (make-array size :element-type '(unsigned-byte 8)))
-               (pointer (cffi:foreign-alloc :uint8 :count size)))
-          (read-sequence bytes in)
-          (dotimes (i size) (setf (cffi:mem-aref pointer :uint8 i) (aref bytes i)))
-          (setf (gethash file *font-data*) (cons pointer size))))))
+(defstruct open-font
+  pointer                               ; SDL_ttf's, for sdl:ttf- functions
+  (ascent 0)                            ; pixels from the top of a line to the baseline
+  (advance 0))                          ; pixels from one M to the next
+
+(defun open-font (file)
+  "The font in FILE at the current size, opened once."
+  (or (gethash file *open-fonts*)
+      (let* ((pixels (round (* *font-size* *scale*)))
+             (font (sdl-check (sdl:ttf-open-font (namestring file) 1000.0)))
+             ;; SDL_ttf wants the size of the font's design square. *FONT-SIZE* is from
+             ;; the highest letter to the lowest, so measure those in a big size first.
+             (ascent (sdl:ttf-get-font-ascent font))
+             (size (/ (float pixels) (- ascent (sdl:ttf-get-font-descent font))))
+             ;; In a small size this would be rounded up, and leave gaps between letters.
+             (advance (if (sdl:ttf-font-has-glyph font (char-code #\M))
+                          (nth-value 2 (glyph-measures font #\M))
+                          0)))         ; a font of symbols
+        (sdl:ttf-set-font-hinting font sdl:+hinting-none+)
+        (sdl-check (sdl:ttf-set-font-size font (* 1000.0 size)))
+        (setf (gethash file *open-fonts*)
+              (make-open-font :pointer font :ascent (floor (* size ascent))
+                              :advance (floor (* size advance)))))))
+
+(defun close-fonts ()
+  (loop for font being the hash-values of *open-fonts*
+        do (sdl:ttf-close-font (open-font-pointer font)))
+  (clrhash *open-fonts*))
 
 (defun clear-atlas ()
   "Forget every glyph."
   (clrhash *glyphs*)
-  (when *atlas* (rl-unload-texture *atlas*))
-  (let ((blank (cffi:foreign-funcall "calloc" :size (* +atlas-size+ +atlas-size+) :size 2
-                                              :pointer)))
-    ;; A white block in the corner lets plain rectangles share the texture.
-    (loop for y below 4
-          do (loop for x below 8
-                   do (setf (cffi:mem-aref blank :uint8 (+ x (* 2 y +atlas-size+))) 255)))
-    (setf *atlas* (rl-load-texture blank +atlas-size+ +atlas-size+ +gray-alpha+ 1))
-    (cffi:foreign-free blank))
+  (close-fonts)
+  (when *atlas* (free-texture *atlas*))
+  (setf *atlas* (make-texture +atlas-size+ +atlas-size+))
+  ;; A white block in the corner lets plain rectangles share the texture.
+  (cffi:with-foreign-object (white :uint32 16)
+    (dotimes (i 16) (setf (cffi:mem-aref white :uint32 i) #xffffffff))
+    (update-texture *atlas* 0 0 4 4 white 16))
   (setf *atlas-x* 6 *atlas-y* 0 *atlas-row-height* 6))
+
+(defun glyph-measures (font character)
+  "For CHARACTER in SDL_ttf's FONT, pixels from its start to its left edge, from the baseline
+to its top edge, and from its start to the next character."
+  (cffi:with-foreign-objects ((left :int) (right :int) (bottom :int) (top :int) (advance :int))
+    (sdl-check (sdl:ttf-get-glyph-metrics font (char-code character)
+                                          left right bottom top advance))
+    (values (cffi:mem-ref left :int) (cffi:mem-ref top :int) (cffi:mem-ref advance :int))))
 
 (defun rasterize (character file)
   "Draw CHARACTER from the font FILE into the atlas. NIL if the font lacks it."
-  (destructuring-bind (data . size) (font-data file)
-    (cffi:with-foreign-objects ((codepoint :int) (count :int))
-      (setf (cffi:mem-ref codepoint :int) (char-code character)
-            (cffi:mem-ref count :int) 0)
-      (let ((info (rl-load-font-data data size (round (* *font-size* *scale*))
-                                     codepoint 1 0 count)))
-        (unless (cffi:null-pointer-p info)
-          (unwind-protect
-               (when (plusp (cffi:mem-ref count :int))
-                 (cffi:with-foreign-slots ((offset-x offset-y advance-x) info (:struct rl-glyph))
-                   (let ((image (cffi:foreign-slot-pointer info '(:struct rl-glyph) 'image)))
-                     (cffi:with-foreign-slots ((data width height) image (:struct rl-image))
-                       (store-glyph data width height offset-x offset-y advance-x)))))
-            (rl-unload-font-data info (cffi:mem-ref count :int))))))))
+  (let ((font (open-font file)))
+    (when (sdl:ttf-font-has-glyph (open-font-pointer font) (char-code character))
+      (multiple-value-bind (left top) (glyph-measures (open-font-pointer font) character)
+        (let ((image (sdl:ttf-get-glyph-image (open-font-pointer font) (char-code character)
+                                              (cffi:null-pointer))))
+          (if (cffi:null-pointer-p image) ; a space, for instance
+              (store-glyph image left 0)
+              (let ((pixels (sdl:convert-surface image sdl:+pixels-rgba+)))
+                (unwind-protect
+                     (store-glyph (sdl-check pixels) left (- (open-font-ascent font) top))
+                  (sdl:destroy-surface pixels)
+                  (sdl:destroy-surface image)))))))))
 
-(defun store-glyph (data width height left top advance)
-  (when (cffi:null-pointer-p data) (setf width 0 height 0))
-  (when (> (+ *atlas-x* width 1) +atlas-size+)
-    (setf *atlas-x* 0)
-    (incf *atlas-y* (1+ *atlas-row-height*))
-    (setf *atlas-row-height* 0))
-  (when (> (+ *atlas-y* height 1) +atlas-size+)
-    ;; Full. Start over on the next frame; this glyph is blank until then.
-    (setf *loaded-font* nil width 0 height 0))
-  (when (plusp (* width height))
-    (cffi:with-foreign-object (pixels :uint8 (* 2 width height))
-      (dotimes (i (* width height))
-        (setf (cffi:mem-aref pixels :uint8 (* 2 i)) 255
-              (cffi:mem-aref pixels :uint8 (1+ (* 2 i))) (cffi:mem-aref data :uint8 i)))
-      (rl-update-texture *atlas* *atlas-x* *atlas-y* width height +gray-alpha+ pixels)))
-  (prog1 (make-glyph :x *atlas-x* :y *atlas-y* :width width :height height
-                     :left left :top top :advance advance)
-    (incf *atlas-x* (1+ width))
-    (setf *atlas-row-height* (max *atlas-row-height* height))))
+(defun store-glyph (image left top)
+  "Put IMAGE, an SDL surface or a null pointer, into the atlas."
+  (let ((width 0) (height 0))
+    (unless (cffi:null-pointer-p image)
+      (setf width (sdl:surface-width image) height (sdl:surface-height image)))
+    (when (> (+ *atlas-x* width 1) +atlas-size+)
+      (setf *atlas-x* 0)
+      (incf *atlas-y* (1+ *atlas-row-height*))
+      (setf *atlas-row-height* 0))
+    (when (> (+ *atlas-y* height 1) +atlas-size+)
+      ;; Full. Start over on the next frame; this glyph is blank until then.
+      (setf *loaded-font* nil width 0 height 0))
+    (when (plusp (* width height))
+      (update-texture *atlas* *atlas-x* *atlas-y* width height
+                      (sdl:surface-pixels image) (sdl:surface-pitch image)))
+    (prog1 (make-glyph :x *atlas-x* :y *atlas-y* :width width :height height
+                       :left left :top top)
+      (incf *atlas-x* (1+ width))
+      (setf *atlas-row-height* (max *atlas-row-height* height)))))
 
 (defun find-glyph (character bold)
   (let ((key (cons character bold)))
@@ -120,18 +138,16 @@
                      (setf (gethash (cons character bold) *glyphs*)
                            (or (loop for file in (list* (if bold *bold-font* *font*)
                                                         *font* *fallback-fonts*)
-                                     thereis (rasterize character file))
+                                     thereis (reporting-errors ("Font")
+                                               (rasterize character file)))
                                :none)))))
       (if (eq glyph :none) nil glyph))))
 
 (defun update-font ()
   "Load the font again if a setting changed or the window moved to another screen."
-  (setf *scale* (max 1.0 (/ (rl-render-width) (float (max 1 (rl-screen-width))))))
   (let ((settings (list *font* *bold-font* *fallback-fonts* *font-size* *scale*)))
     (unless (equal settings *loaded-font*)
       (setf *loaded-font* settings)
       (clear-atlas)
-      (let ((m (or (find-glyph #\M nil)
-                   (error "Can't read the font ~A" *font*))))
-        (setf *cell-width* (/ (glyph-advance m) *scale*)
-              *cell-height* (/ (round (* *font-size* *scale*)) *scale*))))))
+      (setf *cell-width* (/ (open-font-advance (open-font *font*)) *scale*)
+            *cell-height* (/ (round (* *font-size* *scale*)) *scale*)))))

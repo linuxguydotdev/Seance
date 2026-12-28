@@ -18,19 +18,21 @@ says what each file holds ("Where things are"); keep that table true.
 ## Rules
 
 - **One package, `seance`.** `init.lisp` is in it too, so it can replace anything.
-  Don't split it or add exports.
+  Don't split it or add exports. The exception is `sdl`, which holds only SDL3's C
+  functions, so that code that calls them directly stands out.
 - **Everything can be replaced while it runs.** Call functions by name, not through
   saved function objects. Use `defvar` or `defparameter` for settings, `defcommand`
   for anything a person would run, and a hook where others will want to join in.
 - **The lock.** libghostty-vt isn't thread-safe. The frame loop holds `*lock*`, and
   commands take it. Other code that touches a terminal from another thread needs
   `with-lock`.
-- **Draw only on the main thread**, inside the frame loop. `rl-` drawing calls from
-  Sly's thread hang or crash. Set a variable or use `*frame-hook*` instead.
+- **Draw only on the main thread**, inside the frame loop. Drawing from Sly's
+  thread hangs or crashes. Set a variable or use `*frame-hook*` instead.
 - **`*terminal*` is the current terminal**, like Emacs' current buffer. Don't keep
   state about one shell in a global; put a slot on `terminal`.
-- **raylib only gets numbers and pointers**, not structs by value, so add the
-  `rlgl`-level function to `raylib.lisp` if one is missing.
+- **SDL stays behind `window.lisp`.** Only `window.lisp`, `events.lisp` and `fonts.lisp`
+  call `sdl:` functions. If the rest of Seance needs something new from SDL, declare it in
+  `sdl.lisp` and give it a plain function in `window.lisp`.
 - A new file goes in `seance.asd`, above `bindings`. `restore-functions` reads that
   list, so loading a file twice has to be harmless.
 - Leave `vendor/cl-libghostty` unmodified.

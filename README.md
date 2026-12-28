@@ -7,7 +7,7 @@ looks like. Everything else (the shell connection, drawing, keys, commands) is
 Lisp you can replace while the terminal runs.
 
 It's a prototype. It needs an Apple Silicon Mac with SBCL,
-Quicklisp, Zig and raylib (`brew install sbcl zig raylib`).
+Quicklisp, Zig and SDL3 (`brew install sbcl zig sdl3 sdl3_ttf`).
 
 ## Run it
 
@@ -33,7 +33,7 @@ This makes `build/Seance.app` and a zip of it to share. It's signed with your
 Developer ID and notarized by Apple, so it opens on other Macs without a warning.
 Set `SEANCE_NOTARY_PROFILE` to the name of your `notarytool` keychain profile first.
 The app holds SBCL and the libraries, so those Macs don't need Homebrew. They do need Apple Silicon and macOS 26, because
-that's what Homebrew's SBCL and raylib are built for.
+that's what Homebrew's SBCL and SDL3 are built for.
 
 `--install` also copies it to `/Applications`. `--no-notarize` skips Apple, which
 takes seconds instead of minutes. The version number is in `seance.asd`, the name
@@ -113,9 +113,9 @@ When a shell ends, its panes close. The last pane shows another buffer instead, 
 there are none left, Seance quits. A shell has one size, so a buffer that's in two panes
 is as big as the smaller one, and both scroll together.
 
-Each window is a Seance of its own, because raylib can only have one. So a window has its
-own buffers, tabs and icon in the Dock, Cmd-Q quits only that one, and a change you make
-with Option-: stays in it. Emacs connects to each on its own port.
+For now each window is a Seance of its own. So a window has its own buffers, tabs and icon
+in the Dock, Cmd-Q quits only that one, and a change you make with Option-: stays in it.
+Emacs connects to each on its own port.
 
 ## Help
 
@@ -292,6 +292,41 @@ To write one:
 
 A plugin can do anything `init.lisp` can, so read one before you load it.
 
+## Drawing, and calling SDL yourself
+
+`*frame-hook*` runs on every frame, after the panes and the bottom bar, and what it draws
+lands on top. Sizes and places are in points, from the window's top left corner:
+
+```lisp
+(defun draw-badge ()
+  (draw-rectangle (- (window-width) 14) 6 8 8 *cursor-color* 200))
+(add-hook *frame-hook* 'draw-badge)
+```
+
+`draw-text`, `make-texture`, `add-quad`, `clipboard-text`, `set-window-title` and
+`resize-window` work the same way, and none of them need SDL. When you want something they
+don't do, call SDL3 directly. It's in a package of its own, `sdl`:
+
+```lisp
+(sdl:define-functions
+  ("SDL_SetRenderDrawColor" sdl::set-render-draw-color sdl:bool (renderer :pointer)
+   (red :uint8) (green :uint8) (blue :uint8) (alpha :uint8))
+  ("SDL_RenderLine" sdl::render-line sdl:bool (renderer :pointer)
+   (x1 :float) (y1 :float) (x2 :float) (y2 :float)))
+
+(defun draw-diagonal ()
+  (draw-now)                            ; send what's waiting, so this lands on top
+  (let ((renderer (window-renderer *window*)))
+    (sdl:set-render-draw-color renderer 255 80 80 255)
+    (sdl:render-line renderer 0.0 0.0
+                     (float (window-width) 1.0) (float (window-height) 1.0))))
+(add-hook *frame-hook* 'draw-diagonal)
+```
+
+`(window-handle *window*)` is SDL's window. Functions on `*event-hook*` get SDL's pointer
+to every event before Seance looks at it, which `sdl:event-type` and the others in
+`sdl.lisp` read. Draw only from `*frame-hook*`, not from Sly.
+
 ## Where things are
 
 `src/` loads in this order (the list is in `seance.asd`), and each file only builds
@@ -299,11 +334,12 @@ on the ones above it.
 
 | File in `src/` | What's in it |
 |---|---|
-| `package.lisp` | The one package, `seance` |
+| `package.lisp` | The one package, `seance`, and `sdl` for the C functions of SDL3 |
 | `paths.lisp` | Where files are, from source or in the app |
-| `raylib.lisp` | The C functions for the window, GPU and input. All start with `rl-`. |
+| `sdl.lisp` | The C functions of SDL3 and SDL3_ttf, as `sdl:...`, and what's in SDL's events |
 | `pty.lisp` | Starting a shell, reading from it and writing to it |
 | `core.lisp` | What everything's built with: `defcommand`, keymaps, hooks, `advise`, `message`, errors, the lock |
+| `window.lisp` | The window, the clipboard, waiting for events, and drawing rectangles and pictures. The rest of Seance uses this, not SDL. |
 | `theme.lisp` | Colors and themes: `define-theme`, `use-theme` |
 | `terminal.lisp` | A shell and its screen, through libghostty-vt: text, cursor, selection, scrolling |
 | `fonts.lisp` | Font settings, and turning characters into pictures |
@@ -316,10 +352,12 @@ on the ones above it.
 | `keys.lisp` | From a key press to a command, or to bytes for the shell |
 | `mouse.lisp` | Clicking panes and tabs, dragging the lines between panes, selecting, the wheel, and mouse reporting to programs |
 | `commands.lisp` | Everyday commands: copy, paste, text size, scroll, clear, Option-X |
+| `events.lisp` | What SDL says happened, passed on to `keys.lisp` and `mouse.lisp` |
 | `develop.lisp` | Commands for changing Seance: Option-:, find source, load init, restore, plugins, the Sly server |
 | `help.lisp` | Cmd-H: looking up what's defined, and `show-help`, which puts it on screen |
 | `bindings.lisp` | The default keys, all in one place |
-| `main.lisp` | `start`, the frame loop, `new-window`, the window's size, place and title, screenshots |
+| `mac.lisp` | What only macOS has: calling Objective-C, and taking keys back from the menu bar |
+| `main.lisp` | `start`, the frame loop, `new-window`, and the window's size and place |
 | `app.lisp` | Starting inside `Seance.app` |
 
 | Elsewhere | |

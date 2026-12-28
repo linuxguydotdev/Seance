@@ -6,9 +6,10 @@
   :pathname "src/"
   :components ((:file "package")
                (:file "paths")        ; where things are, from source or in the app
-               (:file "raylib")       ; window, GPU and input: calls into C
+               (:file "sdl")          ; the C functions of SDL3, in a package of their own
                (:file "pty")          ; the shell on the other end
                (:file "core")         ; commands, keymaps, hooks, advice, messages, errors
+               (:file "window")       ; the window, events, clipboard and drawing, through SDL3
                (:file "theme")        ; colors and themes
                (:file "terminal")     ; a shell and its screen, through libghostty-vt
                (:file "fonts")        ; characters to pictures
@@ -21,8 +22,10 @@
                (:file "keys")         ; the keyboard
                (:file "mouse")        ; the mouse
                (:file "commands")     ; everyday commands, and Cmd-X
+               (:file "events")       ; keys and the mouse, from SDL to keys and mouse
                (:file "develop")      ; changing Seance while it runs
                (:file "help")         ; reading about all of it, after Cmd-H
                (:file "bindings")     ; the default keys
+               (:file "mac" :if-feature :darwin) ; what only macOS has
                (:file "main")         ; startup and the frame loop
                (:file "app")))        ; starting inside Seance.app
