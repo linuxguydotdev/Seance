@@ -182,6 +182,36 @@
               (handle-key "RET")
               (string= "3" (first *messages*))))
 
+;;; The leader key
+
+(flet ((press (&rest keys)
+         (dolist (key keys)
+           (handle-key key :modifiers (when (eql 0 (search "M-" key)) '(:meta))
+                           :text (string (char key (1- (length key))))))))
+  (define-key *leader-map* "z t" 'test-command)
+  (check "keys after the leader key run a command, and don't reach the shell"
+         (and (null (sent-by (press "M-SPC" "z" "t")))
+              (string= "ran it" (first *messages*)) (null *pending-keymap*)))
+  (check "one that isn't bound says so, and doesn't reach the shell either"
+         (and (null (sent-by (press "M-SPC" "z" "x")))
+              (search "M-SPC z x isn't bound" (first *messages*))))
+  (check "help lists leader keys, and works after the leader key"
+         (and (search "M-SPC z t" (help-text 'test-command))
+              (progn (press "M-SPC" "h" "?") *help*)
+              (progn (press "q") (null *help*))))
+  (use-leader-key "M-m")
+  (check "the leader key can be another one, and gives back the first"
+         (and (equal '(27 32) (sent-by (handle-key "M-SPC" :code 32 :modifiers '(:meta)
+                                                           :text " ")))
+              (null (sent-by (press "M-m" "z" "t")))))
+  (define-key *global-map* "M-m" 'test-command)
+  (use-leader-key "M-SPC")
+  (check "changing it leaves a key alone that has another use by now"
+         (eq 'test-command (key-binding *global-map* "M-m")))
+  (define-key *global-map* "M-m" nil)
+  (define-key *leader-map* "z t" nil)
+  (define-key *leader-map* "z" nil))
+
 ;;; Reading help
 
 (check "Cmd-H F asks for a function and shows it"

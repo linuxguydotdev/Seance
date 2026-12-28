@@ -168,6 +168,13 @@ arguments from a key, so make any arguments optional."
   "What KEY does in KEYMAP: a command, another keymap if more keys follow, or NIL."
   (values (gethash key keymap)))
 
+(defun key-binding (keymap keys)
+  "What the sequence KEYS does in KEYMAP, as LOOKUP-KEY says it for one key."
+  (loop for key in (mapcar #'canonical-key (split-words keys))
+        for binding = (lookup-key keymap key) then (and (hash-table-p binding)
+                                                        (lookup-key binding key))
+        finally (return binding)))
+
 (defun where-is (command &optional (keymap *global-map*) (prefix ""))
   "The first key sequence that runs COMMAND, or NIL."
   (let ((found '()))
@@ -179,6 +186,26 @@ arguments from a key, so make any arguments optional."
                       (when deeper (push deeper found))))))
     (first (sort found (lambda (a b) (or (< (length a) (length b))
                                          (and (= (length a) (length b)) (string> a b))))))))
+
+;;; The leader key comes before every key in *LEADER-MAP*, like Space in Doom Emacs. A
+;;; plain Space has to reach the shell, so it's Meta-Space, as in Doom while you type.
+
+(defvar *leader-map* (make-keymap)
+  "The keys that follow the leader key: (define-key *leader-map* \"b b\" 'switch-buffer).")
+
+(defvar *leader-key* nil "The leader key. Change it with USE-LEADER-KEY.")
+
+(defun use-leader-key (keys)
+  "Make KEYS, such as \"M-SPC\" or \"M-m\", the leader key instead of the current one.
+With NIL there isn't one."
+  (with-lock
+    (when (and *leader-key*
+               ;; Something else may have that key by now.
+               (eq *leader-map* (key-binding *global-map* *leader-key*)))
+      (define-key *global-map* *leader-key* nil))
+    (setf *leader-key* keys)
+    (when keys (define-key *global-map* keys *leader-map*))
+    keys))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Hooks: lists of functions to call when something happens.

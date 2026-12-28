@@ -57,6 +57,32 @@ that aren't in this table go to the shell.
 | Cmd-O | Open the last web address on screen (from `init.lisp`) |
 | Cmd-J then L | Run `ls -la` (from `init.lisp`) |
 
+### The leader key
+
+Option-Space, written `M-SPC`, comes before the rest of the commands, like Space in Doom
+Emacs. Press it, let go, and then type one of these:
+
+| Keys | Do |
+|---|---|
+| B then B, K, N, P, R | Switch, end, next, previous, rename buffer |
+| B then Shift-N | New buffer |
+| W then V, S | Split to the right, or down |
+| W then H, J, K, L | Go to the pane on the left, below, above, on the right |
+| W then W, C, O, = | Next pane, close this pane, close the others, make them the same size |
+| Tab then N, D, R | New tab, close tab, rename tab |
+| Tab then 1 to 9, ], [ | Go to that tab, the next, the previous |
+| O then F | New window |
+| H and a letter | Help, as after Cmd-H |
+| : and ; | Run a command by name, evaluate Lisp |
+| Q then Q | Close Seance |
+
+If another app has Option-Space, choose another key in `init.lisp`, and add your own:
+
+```lisp
+(use-leader-key "M-m")
+(define-key *leader-map* "o l" 'open-link)
+```
+
 ## Buffers, panes and tabs
 
 A **buffer** is a shell and its screen. It runs until its shell ends, whether or not you
@@ -167,7 +193,7 @@ until you pick a restart.
 | Read the screen | `(screen-text)`, `(row-text 0)`, `(terminal-cursor *terminal*)`, `(terminal-title *terminal*)` |
 | Say something | `(message "~D files" 3)` |
 | Ask for a line of text | `(ask "Name: " (lambda (name) ...))` |
-| Make a command and bind it | `defcommand`, `define-key` |
+| Make a command and bind it | `defcommand`, `define-key`, with `*global-map*` or `*leader-map*` |
 | Open things | `(split-pane :right)`, `(open-tab)`, `(open-terminal)`, `(new-buffer)`, `(new-window)` |
 | Find and show a buffer | `(show-terminal (buffer-named "logs"))`, `*terminals*`, `*tabs*`, `*pane*` |
 | Use a shell that isn't current | `(let ((*terminal* (buffer-named "logs"))) (send-string ...))` |
