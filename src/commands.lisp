@@ -65,8 +65,10 @@
 (defun matching-commands (text)
   "Commands whose name contains every word of TEXT."
   (let ((words (split-words text)))
-    (sort (remove-if-not (lambda (name) (contains-words-p words (symbol-name name)))
-                         *commands*)
+    ;; A copy, because SORT changes its list and REMOVE-IF-NOT's may be part of *COMMANDS*.
+    (sort (copy-list (remove-if-not (lambda (name)
+                                      (contains-words-p words (symbol-name name)))
+                                    *commands*))
           #'string<)))
 
 (defcommand execute-command ()

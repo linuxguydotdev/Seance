@@ -55,6 +55,13 @@
          (all-good *global-map*)))
 (check "commands are found by part of their name"
        (member 'scroll-up (matching-commands "up scr")))
+(check "listing every command doesn't lose any"
+       (let ((before (copy-list *commands*)))
+         (and (= (length before) (length (matching-commands "")))
+              (equal before *commands*))))
+(check "Cmd-X is free, and Option-X runs a command by name"
+       (and (null (key-binding *global-map* "s-x"))
+            (eq 'execute-command (key-binding *global-map* "M-x"))))
 (check "a failing command is reported, not signaled"
        (progn (defcommand test-failure () (error "oh no"))
               (call-command 'test-failure)

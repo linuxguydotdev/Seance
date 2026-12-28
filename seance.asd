@@ -21,7 +21,7 @@
                (:file "tabs")         ; tab commands and the bar at the top
                (:file "keys")         ; the keyboard
                (:file "mouse")        ; the mouse
-               (:file "commands")     ; everyday commands, and Cmd-X
+               (:file "commands")     ; everyday commands, and M-x
                (:file "events")       ; keys and the mouse, from SDL to keys and mouse
                (:file "windows")      ; opening, closing and going between windows
                (:file "develop")      ; changing Seance while it runs
