@@ -5,24 +5,37 @@
 ;;; ---------------------------------------------------------------------------
 ;;; Settings. Change any of them while Seance runs.
 
-(defun first-existing-file (&rest files)
-  (find-if #'probe-file files))
+(defvar *font* nil
+  "The font: a family, such as \"Menlo\", or a font file. A family can have a style after it,
+such as \"Menlo Bold\". Of a file with several fonts, it's the first one. SEARCH-FONTS, from
+M-x, lists the families that are installed.")
 
-(defvar *font* nil "A font file: .ttf, .otf, or the first font in a .ttc.")
-(defvar *bold-font* nil "A font file for bold text.")
-(defvar *fallback-fonts* '() "Where to look for characters the main font doesn't have.")
+(defvar *bold-font* nil
+  "The font for bold text, like *FONT*. NIL is the bold style of *FONT*'s family.")
+
+(defvar *italic-font* nil
+  "The font for italic text, like *FONT*. NIL is the italic style of *FONT*'s family.")
+
+(defvar *font-weight* nil
+  "How heavy normal text is: a number from 100 to 900, or a name, such as :LIGHT, :REGULAR or
+:MEDIUM. A family that doesn't have it uses its closest one. NIL is regular, or the style that
+*FONT* names. A font file only has other weights if it's installed.")
+
+(defvar *bold-weight* nil "How heavy bold text is, like *FONT-WEIGHT*. NIL is :BOLD.")
+
+(defvar *italic-weight* nil
+  "How heavy italic text is, like *FONT-WEIGHT*. NIL is the same as normal text. Text that's
+also bold has *BOLD-WEIGHT*.")
+
+(defvar *fallback-fonts* '()
+  "Where to look for characters the main font doesn't have: a list of families and files.")
 
 (defun find-fonts ()
-  "Pick fonts that this Mac has. init.lisp can change them afterwards."
-  (setf *font* (first-existing-file (user-file "Library/Fonts/TerminessNerdFontMono-Regular.ttf")
-                                    "/System/Library/Fonts/SFNSMono.ttf"
-                                    "/System/Library/Fonts/Monaco.ttf")
-        *bold-font* (first-existing-file (user-file "Library/Fonts/TerminessNerdFontMono-Bold.ttf")
-                                         *font*)
-        *fallback-fonts* (remove-if-not
-                          #'probe-file
-                          '("/System/Library/Fonts/Apple Symbols.ttf"
-                            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"))))
+  "Pick fonts that are installed. init.lisp can change them afterwards."
+  (setf *font* (default-font)
+        *bold-font* nil
+        *italic-font* nil
+        *fallback-fonts* (default-fallback-fonts)))
 
 (defvar *font-size* 20 "Height of a line of text, in points.")
 
@@ -36,8 +49,11 @@
 (define-window-variable *atlas-x* 0 "Where the next glyph goes in it.")
 (define-window-variable *atlas-y* 0 "The top of the row it's in.")
 (define-window-variable *atlas-row-height* 0 "The tallest glyph in that row.")
-(define-window-variable *glyphs* (make-hash-table :test 'equal) "(character . bold) to GLYPH or :NONE.")
-(define-window-variable *open-fonts* (make-hash-table :test 'equal) "File name to an OPEN-FONT.")
+(define-window-variable *glyphs* (make-hash-table :test 'equal) 
+  "(character . style) to GLYPH or :NONE. STYLE is a FONT-STYLE.")
+(define-window-variable *open-fonts* (make-hash-table) "FONT-FACE to an OPEN-FONT.")
+(define-window-variable *faces* nil
+  "For each FONT-STYLE, a list of FONT-FACEs: the one to use, and then the fallbacks.")
 (define-window-variable *loaded-font* nil "The settings the glyphs were made with.")
 (define-window-variable *cell-width* 10 "In points.")
 (define-window-variable *cell-height* 20 "In points.")
@@ -52,11 +68,47 @@
   (ascent 0)                            ; pixels from the top of a line to the baseline
   (advance 0))                          ; pixels from one M to the next
 
-(defun open-font (file)
-  "The font in FILE at the current size, opened once."
-  (or (gethash file *open-fonts*)
+(defun open-font-file (file number size)
+  "SDL_ttf's pointer to the font that's at NUMBER in FILE. It's a null pointer if that fails."
+  (let ((properties (sdl:create-properties)))
+    (unwind-protect
+         (progn
+           (sdl:set-string-property properties "SDL_ttf.font.create.filename" file)
+           (sdl:set-number-property properties "SDL_ttf.font.create.face" number)
+           (sdl:set-float-property properties "SDL_ttf.font.create.size" size)
+           (sdl:ttf-open-font-with-properties properties))
+      (sdl:destroy-properties properties))))
+
+(defun face-number (face)
+  "Where in its file FACE is. macOS doesn't say, so this may have to look for its name. The
+styles of a variable font count too: number 2 of the first font is 2 * 65536."
+  (or (font-face-number face)
+      (setf (font-face-number face) (or (find-face-number face) 0))))
+
+(defun find-face-number (face)
+  (let ((fonts 1) (same-style nil))
+    (loop for font from 0
+          while (< font fonts)
+          do (loop for style from 0
+                   for number = (+ font (ash style 16))
+                   for pointer = (open-font-file (font-face-file face) number 10.0)
+                   until (cffi:null-pointer-p pointer)
+                   do (setf fonts (sdl:ttf-get-num-font-faces pointer))
+                      (let ((family (sdl:ttf-get-font-family-name pointer))
+                            (its-style (sdl:ttf-get-font-style-name pointer)))
+                        (sdl:ttf-close-font pointer)
+                        (when (equal its-style (font-face-style face))
+                          (if (equal family (font-face-family face))
+                              (return-from find-face-number number)
+                              (setf same-style (or same-style number)))))))
+    same-style))
+
+(defun open-font (face)
+  "The font FACE at the current size, opened once."
+  (or (gethash face *open-fonts*)
       (let* ((pixels (round (* *font-size* *scale*)))
-             (font (sdl-check (sdl:ttf-open-font (namestring file) 1000.0)))
+             (font (sdl-check (open-font-file (font-face-file face)
+                                              (face-number face) 1000.0)))
              ;; SDL_ttf wants the size of the font's design square. *FONT-SIZE* is from
              ;; the highest letter to the lowest, so measure those in a big size first.
              (ascent (sdl:ttf-get-font-ascent font))
@@ -67,7 +119,7 @@
                           0)))         ; a font of symbols
         (sdl:ttf-set-font-hinting font sdl:+hinting-none+)
         (sdl-check (sdl:ttf-set-font-size font (* 1000.0 size)))
-        (setf (gethash file *open-fonts*)
+        (setf (gethash face *open-fonts*)
               (make-open-font :pointer font :ascent (floor (* size ascent))
                               :advance (floor (* size advance)))))))
 
@@ -96,9 +148,9 @@ to its top edge, and from its start to the next character."
                                           left right bottom top advance))
     (values (cffi:mem-ref left :int) (cffi:mem-ref top :int) (cffi:mem-ref advance :int))))
 
-(defun rasterize (character file)
-  "Draw CHARACTER from the font FILE into the atlas. NIL if the font lacks it."
-  (let ((font (open-font file)))
+(defun rasterize (character face)
+  "Draw CHARACTER from the font FACE into the atlas. NIL if the font lacks it."
+  (let ((font (open-font face)))
     (when (sdl:ttf-font-has-glyph (open-font-pointer font) (char-code character))
       (multiple-value-bind (left top) (glyph-measures (open-font-pointer font) character)
         (let ((image (sdl:ttf-get-glyph-image (open-font-pointer font) (char-code character)
@@ -131,23 +183,66 @@ to its top edge, and from its start to the next character."
       (incf *atlas-x* (1+ width))
       (setf *atlas-row-height* (max *atlas-row-height* height)))))
 
-(defun find-glyph (character bold)
-  (let ((key (cons character bold)))
+(defun font-style (bold italic)
+  "The place in *FACES* of text that's BOLD, ITALIC, both or neither."
+  (+ (if bold 1 0) (if italic 2 0)))
+
+(defun find-glyph (character &optional bold italic)
+  (let* ((style (font-style bold italic))
+         (key (cons character style)))
     (declare (dynamic-extent key))
     (let ((glyph (or (gethash key *glyphs*)
-                     (setf (gethash (cons character bold) *glyphs*)
-                           (or (loop for file in (list* (if bold *bold-font* *font*)
-                                                        *font* *fallback-fonts*)
+                     (setf (gethash (cons character style) *glyphs*)
+                           (or (loop for face in (aref *faces* style)
                                      thereis (reporting-errors ("Font")
-                                               (rasterize character file)))
+                                               (rasterize character face)))
                                :none)))))
       (if (eq glyph :none) nil glyph))))
 
+(defun opened (face)
+  "FACE, after checking that it opens."
+  (open-font face)
+  face)
+
+(defun choose-face (name weight usual-weight &key italic (main *font*))
+  "The FONT-FACE for the settings NAME and WEIGHT. If they're NIL, it's the one of MAIN's
+family that has USUAL-WEIGHT. A name that says which style it wants gets that, unless WEIGHT is set."
+  (multiple-value-bind (face styled) (named-face (or name main))
+    (opened (if (and name styled (null weight))
+                face
+                (sibling-face face :weight (if weight (weight-number weight) usual-weight)
+                                   :italic italic)))))
+
+(defun open-fonts ()
+  "Look up the fonts in the settings and open them, for each FONT-STYLE. Something else takes
+the place of one that isn't there, after saying so."
+  (flet ((choose (&rest arguments)
+           (reporting-errors ("Font") (apply 'choose-face arguments))))
+    (let* ((main (if (choose *font* nil 400) *font* (default-font)))
+           (normal (or (choose main *font-weight* 400) (opened (named-face main))))
+           (bold (or (choose *bold-font* *bold-weight* 700 :main main) normal))
+           (italic (or (choose *italic-font* *italic-weight* (font-face-weight normal)
+                               :main main :italic t)
+                       normal))
+           (bold-italic (or (reporting-errors ("Font")
+                              (opened (sibling-face italic :italic t
+                                                           :weight (font-face-weight bold))))
+                            bold))
+           (fallbacks (loop for name in *fallback-fonts*
+                            for face = (choose name nil 400)
+                            when face collect face)))
+      (setf *faces* (map 'vector (lambda (face) (cons face fallbacks))
+                         (list normal bold italic bold-italic))))))
+
 (defun update-font ()
-  "Load the font again if a setting changed or the window moved to another screen."
-  (let ((settings (list *font* *bold-font* *fallback-fonts* *font-size* *scale*)))
+  "Load the font again if a setting changed or the window moved to another screen. True if it
+did."
+  (let ((settings (list *font* *bold-font* *italic-font* *fallback-fonts* *font-weight*
+                        *bold-weight* *italic-weight* *font-size* *scale*)))
     (unless (equal settings *loaded-font*)
       (setf *loaded-font* settings)
       (clear-atlas)
-      (setf *cell-width* (/ (open-font-advance (open-font *font*)) *scale*)
-            *cell-height* (/ (round (* *font-size* *scale*)) *scale*)))))
+      (open-fonts)
+      (setf *cell-width* (/ (open-font-advance (open-font (first (aref *faces* 0)))) *scale*)
+            *cell-height* (/ (round (* *font-size* *scale*)) *scale*))
+      t)))

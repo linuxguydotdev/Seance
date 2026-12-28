@@ -179,6 +179,27 @@
     (let ((cell (aref (aref (terminal-screen *terminal*) 0) 0)))
       (check "colors and styles arrive"
              (and (cell-foreground cell) (logtest vt:+style-bold+ (cell-flags cell)))))
+    (flet ((style (codes)
+             (show (format nil "~A[2J~:*~A[H~:*~A[~Amx~2:*~A[0m" escape codes))
+             (let ((cell (aref (aref (terminal-screen *terminal*) 0) 0)))
+               (list (cell-flags cell) (underline-color cell)))))
+      (check "every SGR style arrives"
+             (loop for (codes . flags) in `(("1" . ,vt:+style-bold+) ("2" . ,vt:+style-faint+)
+                                            ("3" . ,vt:+style-italic+) ("1;3" . 3)
+                                            ("1;3;22" . 2) ("1;3;23" . 1)
+                                            ("5" . ,vt:+style-blink+)
+                                            ("7" . ,vt:+style-inverse+)
+                                            ("8" . ,vt:+style-invisible+)
+                                            ("9" . ,vt:+style-strikethrough+)
+                                            ("53" . ,vt:+style-overline+)
+                                            ("4" . #x100) ("21" . #x200) ("4:3" . #x300)
+                                            ("4:4" . #x400) ("4:5" . #x500) ("4;24" . 0))
+                   always (eql flags (first (style codes)))))
+      (check "an underline can have its own color"
+             (and (equal '(10 20 30) (second (style "4;58;2;10;20;30")))
+                  (equal (aref *palette* 9) (second (style "4;58;5;9")))
+                  (null (second (style "4;58;5;9;59")))))
+      (show (format nil "~A[2J~:*~A[H~:*~A[1;31mred~:*~A[0m 漢é~%" escape)))
     (check "wide characters read back once" (string= "red 漢é" (row-text 0)))
     (setf (terminal-selection *terminal*) '((0 2) (0 0)))
     (check "selecting backwards works" (string= "red" (selected-text)))
@@ -774,6 +795,78 @@
     (setf *windows* '())
     (mapc #'close-terminal *terminals*)))
 (dolist (name '(window-width window-height)) (unadvise name 'test))
+
+;;; Fonts
+
+(flet ((face (family style weight &rest more)
+         (apply 'make-font-face :family family :style style :weight weight
+                                :file (format nil "/~A.ttc" family) more)))
+  (let* ((*installed-fonts* (list (face "Plain" "Regular" 400)
+                                  (face "Test Mono" "Bold Italic" 700 :italic t :fixed-width t)
+                                  (face "Test Mono" "Italic" 400 :italic t :fixed-width t)
+                                  (face "Test Mono" "Light" 300 :fixed-width t)
+                                  (face "Test Mono" "Condensed" 400 :width -1/4 :fixed-width t)
+                                  (face "Test Mono" "Medium" 450 :fixed-width t)
+                                  (face "Test Mono" "Semi" 600 :fixed-width t)
+                                  (face "Test Mono" "Bold" 700 :fixed-width t)))
+         (fonts *installed-fonts*)
+         (*font* "test mono") (*bold-font* nil) (*italic-font* nil)
+         (*fallback-fonts* '("Plain"))
+         (*font-weight* nil) (*bold-weight* nil) (*italic-weight* nil) (*faces* nil))
+    (flet ((styles ()
+             (open-fonts)
+             (map 'list (lambda (faces) (font-face-style (first faces))) *faces*)))
+      ;; None of these are real files.
+      (advise 'opened 'test (lambda (original face) (declare (ignore original)) face))
+      (advise 'read-installed-fonts 'test
+              (lambda (original) (declare (ignore original)) fonts))
+      (unwind-protect
+           (progn
+             (check "a family means its most regular style, in any case, and has the others"
+                    (equal '("Medium" "Bold" "Italic" "Bold Italic") (styles)))
+             (check "characters the font lacks come from the fallbacks"
+                    (equal "Plain" (font-face-family (second (aref *faces* 3)))))
+             (let ((*font-weight* :light) (*bold-weight* 600) (*italic-weight* :bold))
+               (check "each has its own weight, or the closest there is"
+                      (equal '("Light" "Semi" "Bold Italic" "Bold Italic") (styles))))
+             (let ((*font* "Test Mono Light"))
+               (check "a style can follow the family"
+                      (equal '("Light" "Bold" "Italic" "Bold Italic") (styles))))
+             (let ((*font* "Plain"))
+               (check "a family without bold or italic uses what it has"
+                      (equal '("Regular" "Regular" "Regular" "Regular") (styles))))
+             (let ((*font* "Plain") (*bold-font* "Test Mono") (*italic-font* "Test Mono"))
+               (check "bold and italic can come from another family"
+                      (equal '("Regular" "Bold" "Italic" "Bold Italic") (styles))))
+             (let ((*bold-font* "Test Mono Semi"))
+               (check "and name a style" (equal "Semi" (second (styles)))))
+             (let ((*font* "Test") (*bold-weight* :heavyish))
+               (advise 'default-font 'test
+                       (lambda (original) (declare (ignore original)) "Plain"))
+               (unwind-protect
+                    (check "a font or weight that isn't there is reported, not signaled"
+                           (equal "Regular" (first (styles))))
+                 (unadvise 'default-font 'test))))
+        (unadvise 'opened 'test)
+        (unadvise 'read-installed-fonts 'test)))
+    (check "families with a fixed width are listed first"
+           (equal '("Test Mono" "Plain") (mapcar #'first (font-families))))))
+
+(check "the systems' own weights become ours"
+       (equal '(100 400 500 680 700 900)
+              (mapcar (lambda (weight)
+                        (convert-weight weight '(0 40 50 80 100 180 200 205 210)))
+                      '(0 80 100 196 200 215))))
+(check "font files are told from families"
+       (and (every #'font-file-p '("/a/b" "~/x.ttf" "x.OTF" #p"x"))
+            (notany #'font-file-p '("Menlo" "Fira Code" "M+ 1.0"))))
+(check "a missing font is an error that says how to find one"
+       (handler-case (progn (named-face "No such font") nil)
+         (error (condition) (search "search-fonts" (princ-to-string condition)))))
+(check "the system says which fonts there are"
+       (every (lambda (face)
+                (and (font-face-family face) (full-font-file (font-face-file face))))
+              (or (installed-fonts :again t) '(nil))))
 
 ;;; The files
 

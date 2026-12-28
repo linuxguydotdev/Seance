@@ -9,6 +9,7 @@
 
 ;;; Settings
 
+;; (setf *font* "Menlo")               ; a font family, or a file. M-x search-fonts lists them.
 (setf *font-size* 20)
 (use-theme :xterm)                      ; or :xterm-dark, or one of your own
 
