@@ -17,12 +17,13 @@
 ;;; ---------------------------------------------------------------------------
 ;;; Opening source files
 
-(defvar *editor* '("/opt/homebrew/bin/emacsclient" "-n")
-  "The command that opens a file: a program, with its folder, and its arguments. {file}
+(defvar *editor* '(#+darwin "/opt/homebrew/bin/emacsclient" #-darwin "emacsclient" "-n")
+  "The command that opens a file: a program, with its folder, and its arguments. Without a
+folder it has to be on Seance's PATH, which on a Mac is a short one. {file}
 and {line} in an argument are filled in. Without {file}, +LINE and the file go at the
 end, which is what Emacs and vi expect.")
 
-(defvar *fallback-editor* '("/usr/bin/open" "-t")
+(defvar *fallback-editor* '#+darwin ("/usr/bin/open" "-t") #-darwin ("xdg-open")
   "Opens a file when *EDITOR* fails, such as when no Emacs server is running.")
 
 (defun run-editor (command &rest arguments)
@@ -31,7 +32,7 @@ worked, and what it printed."
   (handler-case
       (let* ((output (make-string-output-stream))
              (process (sb-ext:run-program (first command) (append (rest command) arguments)
-                                          :output output :error output)))
+                                          :search t :output output :error output)))
         (values (eql 0 (sb-ext:process-exit-code process))
                 (format nil "~{~A~^ ~}"
                         (split-words (substitute #\Space #\Newline
@@ -184,7 +185,8 @@ built from if this Mac has it, and otherwise the app's own copy, which is read-o
   "Undo live changes: load Seance's own functions again."
   (dolist (name *source-files*)
     (load-quietly (source-file name)))
-  (message "Seance's functions are back to how they are in src/. Cmd-R loads init.lisp again."))
+  (message "Seance's functions are back to how they are in src/~@[. ~A loads init.lisp again~]"
+           (where-is 'reload-init)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Plugins: a file, or a folder with an ASDF system, in plugins/ next to init.lisp

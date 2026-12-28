@@ -1,5 +1,7 @@
-;;;; bindings.lisp — the default keys, by subject. Each part has the Cmd keys first, and
-;;;; then the ones after the leader key, on the letters Doom Emacs has where they fit.
+;;;; bindings.lisp — the default keys, by subject. Each part has the Mac's Cmd keys first,
+;;;; or what Linux has for them, with Ctrl and Shift. Then come the ones after the leader key,
+;;;; which are the same on both, on the letters Doom Emacs has where they fit. Linux has fewer
+;;;; of its own because desktops take the keys with Super, its Cmd. "C-C" is Ctrl-Shift-C.
 ;;;; Rebind any of them in init.lisp with DEFINE-KEY.
 ;;;; core.lisp explains how keys are written; s- is Cmd.
 
@@ -12,16 +14,23 @@
 
 (define-keys *global-map*
   "M-x" 'execute-command
-  "M-:" 'eval-expression
+  "M-:" 'eval-expression)
+
+#+darwin
+(define-keys *global-map*
   "s-," 'edit-init
   "s-r" 'reload-init)
 
+(define-prefix *leader-map* "c" "Configuration")
 (define-keys *leader-map*
   ":" 'execute-command
-  ";" 'eval-expression)
+  ";" 'eval-expression
+  "c e" 'edit-init
+  "c r" 'reload-init)
 
 ;;; Text: copying, scrolling and its size
 
+#+darwin
 (define-keys *global-map*
   "s-c" 'copy
   "s-v" 'paste
@@ -33,13 +42,32 @@
   "s-+" 'bigger-text
   "s--" 'smaller-text)
 
+#+linux
+(define-keys *global-map*
+  "C-C" 'copy
+  "C-V" 'paste)
+
+(define-prefix *leader-map* "t" "Text")
+(define-keys *leader-map*
+  "t =" 'bigger-text
+  "t +" 'bigger-text
+  "t -" 'smaller-text
+  "t u" 'scroll-up
+  "t d" 'scroll-down
+  "t b" 'scroll-to-bottom
+  "t k" 'clear-screen)
+
 ;;; Buffers
 
+#+darwin
 (define-keys *global-map*
   "s-b" 'switch-buffer
   "s-w" 'kill-buffer
   "s-<left>" 'previous-buffer
   "s-<right>" 'next-buffer)
+
+#+linux
+(define-key *global-map* "C-W" 'kill-buffer)
 
 (define-prefix *leader-map* "b" "Buffers")
 (define-keys *leader-map*
@@ -52,6 +80,7 @@
 
 ;;; Panes, which Emacs calls windows
 
+#+darwin
 (define-keys *global-map*
   "s-d" 'split-right
   "s-D" 'split-down
@@ -80,10 +109,14 @@
 
 ;;; Tabs
 
+#+darwin
 (define-keys *global-map*
   "s-t" 'new-tab
   "s-}" 'next-tab
   "s-{" 'previous-tab)
+
+#+linux
+(define-key *global-map* "C-T" 'new-tab)
 
 (define-prefix *leader-map* "TAB" "Tabs")
 (define-keys *leader-map*
@@ -94,18 +127,26 @@
   "TAB [" 'previous-tab)
 
 (loop for number from 1 to 9            ; Cmd-1 or TAB 1 goes to the first tab
-      do (define-key *global-map* (format nil "s-~D" number) 'select-tab)
+      do #+darwin
+         (define-key *global-map* (format nil "s-~D" number) 'select-tab)
          (define-key *leader-map* (format nil "TAB ~D" number) 'select-tab))
 
 ;;; Windows, which Doom calls frames, and quitting
 
+#+darwin                                ; where Cmd-Q quits from the menu
 (define-keys *global-map*
   "s-n" 'new-window
   "s-`" 'next-window)
 
+#+linux
+(define-keys *global-map*
+  "C-N" 'new-window
+  "C-Q" 'quit)
+
 (define-prefix *leader-map* "o" "Open")
 (define-keys *leader-map*
-  "o f" 'new-window)
+  "o f" 'new-window
+  "o o" 'next-window)
 
 (define-prefix *leader-map* "q" "Quit")
 (define-keys *leader-map*
@@ -137,8 +178,6 @@
   "q" 'close-help
   "ESC" 'close-help
   "C-g" 'close-help
-  "s-w" 'close-help                     ; not the shell underneath
-  "s-W" 'close-help
   "<down>" 'help-next-line
   "C-n" 'help-next-line
   "j" 'help-next-line
@@ -147,11 +186,21 @@
   "k" 'help-previous-line
   "SPC" 'help-next-page
   "<next>" 'help-next-page
-  "s-<down>" 'help-next-page
   "DEL" 'help-previous-page
   "<prior>" 'help-previous-page
-  "s-<up>" 'help-previous-page
   "<home>" 'help-top
   "<end>" 'help-bottom
-  "s" 'help-source
+  "s" 'help-source)
+
+#+darwin
+(define-keys *help-map*
+  "s-w" 'close-help                     ; not the shell underneath
+  "s-W" 'close-help
+  "s-<down>" 'help-next-page
+  "s-<up>" 'help-previous-page
   "s-c" 'help-copy)
+
+#+linux
+(define-keys *help-map*
+  "C-W" 'close-help
+  "C-C" 'help-copy)

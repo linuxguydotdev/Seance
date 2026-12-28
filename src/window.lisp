@@ -137,7 +137,9 @@ closed there, and commands also run on Sly's thread."
                               ("SDL_MAC_SCROLL_MOMENTUM" "1")
                               ;; *QUIT-WITH-LAST-WINDOW* decides that.
                               ("SDL_QUIT_ON_LAST_WINDOW_CLOSE" "0")
-                              ("SDL_APP_NAME" "Seance"))
+                              ("SDL_APP_NAME" "Seance")
+                              ;; The name of its .desktop file on Linux.
+                              ("SDL_APP_ID" "seance"))
         do (sdl:set-hint name value))
   (sdl:set-main-ready)
   (sdl-check (sdl:init sdl:+init-video+))
@@ -263,15 +265,27 @@ if it would go off the bottom."
 
 (defun clipboard-text ()
   "The text on the clipboard, or \"\"."
-  (let ((pointer (sdl:get-clipboard-text)))
-    (if (cffi:null-pointer-p pointer)
-        ""
-        (unwind-protect (cffi:foreign-string-to-lisp pointer :encoding :utf-8)
-          (sdl:free pointer)))))
+  (text-from-sdl (sdl:get-clipboard-text)))
 
 (defun (setf clipboard-text) (text)
   (sdl:set-clipboard-text text)
   text)
+
+(defun primary-selection ()
+  "The text that was last selected in any program, or \"\". Linux keeps it apart from the
+clipboard, for the middle mouse button to paste."
+  (text-from-sdl (sdl:get-primary-selection-text)))
+
+(defun (setf primary-selection) (text)
+  (sdl:set-primary-selection-text text)
+  text)
+
+(defun text-from-sdl (pointer)
+  "The text at POINTER, which SDL wants freed."
+  (if (cffi:null-pointer-p pointer)
+      ""
+      (unwind-protect (cffi:foreign-string-to-lisp pointer :encoding :utf-8)
+        (sdl:free pointer))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Events
@@ -306,7 +320,7 @@ Returns whether anything did."
 (defun wake-frame-loop ()
   "End WAIT-FOR-EVENT now. Any thread may."
   (when (and *wake-event*
-             ;; The loop only has to wake itself if macOS called us while it waits.
+             ;; The loop only has to wake itself if the system called us while it waits.
              (or *waiting* (not (eq *frame-thread* sb-thread:*current-thread*))))
     (cffi:with-foreign-object (event :uint64 16) ; 128 bytes, like every event
       (dotimes (i 16) (setf (cffi:mem-aref event :uint64 i) 0))

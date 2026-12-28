@@ -1,6 +1,40 @@
-;;;; mac.lisp — what only macOS has: calling Objective-C, and the menu bar.
+;;;; mac.lisp — what only macOS has: asking about programs and fonts, opening things, calling
+;;;; Objective-C, the menu bar and the Dock. linux.lisp has the first of these for Linux.
 
 (in-package :seance)
+
+(defun process-name (pid)
+  "The name of the program that process PID runs, or \"\"."
+  (cffi:with-foreign-object (name :char 256)
+    (let ((length (cffi:foreign-funcall "proc_name" :int pid :pointer name :uint32 256 :int)))
+      (if (plusp length) (cffi:foreign-string-to-lisp name :count length) ""))))
+
+(defun process-folder (pid)
+  "The folder that process PID is in, or \"\"."
+  ;; 9 is PROC_PIDVNODEPATHINFO. The path comes after 152 bytes about the folder.
+  (cffi:with-foreign-object (info :char 2352)
+    (if (= 2352 (cffi:foreign-funcall "proc_pidinfo" :int pid :int 9 :uint64 0 :pointer info
+                                                     :int 2352 :int))
+        (cffi:foreign-string-to-lisp info :offset 152)
+        "")))
+
+(defun open-with-system (what)
+  "Open WHAT, a file or a web address, with the program that macOS has for it."
+  (sb-ext:run-program "/usr/bin/open" (list what) :wait nil))
+
+(defun system-fonts ()
+  "The font to start with, the bold one, and those for characters they don't have."
+  (let ((font (first-existing-file (user-file "Library/Fonts/TerminessNerdFontMono-Regular.ttf")
+                                   "/System/Library/Fonts/SFNSMono.ttf"
+                                   "/System/Library/Fonts/Monaco.ttf")))
+    (values font
+            (first-existing-file (user-file "Library/Fonts/TerminessNerdFontMono-Bold.ttf") font)
+            (remove-if-not #'probe-file
+                           '("/System/Library/Fonts/Apple Symbols.ttf"
+                             "/System/Library/Fonts/Supplemental/Arial Unicode.ttf")))))
+
+;;; ---------------------------------------------------------------------------
+;;; Objective-C
 
 (defmacro objc-send (type object selector &rest arguments)
   "What [object selector: argument] does in Objective-C, returning a TYPE."

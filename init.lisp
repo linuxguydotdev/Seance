@@ -20,7 +20,7 @@
          (link (find-if (lambda (word)
                           (or (eql 0 (search "https://" word)) (eql 0 (search "http://" word))))
                         words :from-end t)))
-    (cond (link (sb-ext:run-program "/usr/bin/open" (list link) :wait nil)
+    (cond (link (open-with-system link)
                 (message "Opening ~A" link))
           (t (message "There's no web address on screen")))))
 

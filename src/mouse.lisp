@@ -5,6 +5,8 @@
 (in-package :seance)
 
 (defvar *scroll-speed* 3 "Lines per notch of the wheel.")
+(defvar *middle-button-pastes* #+linux t #-linux nil
+  "T pastes what was last selected, in any program, with the middle mouse button.")
 (define-window-variable *wheel-remainder* 0.0 "Part of a line that the wheel has turned.")
 (define-window-variable *buttons* '() "Mouse buttons that were down the last time the mouse did something.")
 (define-window-variable *mouse-cell* nil "(row column) of the mouse the last time it did something.")
@@ -67,6 +69,10 @@
                  *drag-start* cell))
           ((and *drag-start* moved (member :left *buttons*))
            (setf (terminal-selection *terminal*) (list *drag-start* cell))))
+    (when (and *middle-button-pastes* (not program-wants-it))
+      (when (and (member :left released) (terminal-selection *terminal*))
+        (setf (primary-selection) (selected-text)))
+      (when (member :middle pressed) (paste-text (primary-selection))))
     (unless (member :left *buttons*) (setf *drag-start* nil))
     (turn-wheel wheel program-wants-it)))
 

@@ -25,6 +25,7 @@ as a clock in the bottom bar, or a function you redefined. 0 waits for something
            (with-lock
              (open-window)
              #+darwin (reporting-errors ("Menu") (find-menu-keys) (open-window-from-dock))
+             #+linux (when *in-app* (reporting-errors ("Socket") (listen-for-windows)))
              (run-hook *startup-hook*))
            (loop until *quit*
                  do (frame)))

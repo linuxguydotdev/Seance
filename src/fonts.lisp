@@ -13,16 +13,9 @@
 (defvar *fallback-fonts* '() "Where to look for characters the main font doesn't have.")
 
 (defun find-fonts ()
-  "Pick fonts that this Mac has. init.lisp can change them afterwards."
-  (setf *font* (first-existing-file (user-file "Library/Fonts/TerminessNerdFontMono-Regular.ttf")
-                                    "/System/Library/Fonts/SFNSMono.ttf"
-                                    "/System/Library/Fonts/Monaco.ttf")
-        *bold-font* (first-existing-file (user-file "Library/Fonts/TerminessNerdFontMono-Bold.ttf")
-                                         *font*)
-        *fallback-fonts* (remove-if-not
-                          #'probe-file
-                          '("/System/Library/Fonts/Apple Symbols.ttf"
-                            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"))))
+  "Pick fonts that this computer has. init.lisp can change them afterwards."
+  ;; SYSTEM-FONTS is in mac.lisp or linux.lisp.
+  (setf (values *font* *bold-font* *fallback-fonts*) (system-fonts)))
 
 (defvar *font-size* 20 "Height of a line of text, in points.")
 
@@ -54,6 +47,8 @@
 
 (defun open-font (file)
   "The font in FILE at the current size, opened once."
+  (unless file
+    (error "There's no font to draw with. Set *font* in init.lisp to a .ttf or .otf file."))
   (or (gethash file *open-fonts*)
       (let* ((pixels (round (* *font-size* *scale*)))
              (font (sdl-check (sdl:ttf-open-font (namestring file) 1000.0)))

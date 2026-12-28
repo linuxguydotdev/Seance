@@ -22,11 +22,12 @@
   (:documentation "A running program and our connection to it."))
 
 (defun find-shell ()
-  (setf *shell* (or (sb-posix:getenv "SHELL") "/bin/zsh")
+  (setf *shell* (or (sb-posix:getenv "SHELL")
+                    #+darwin "/bin/zsh" #-darwin "/bin/sh")
         *shell-directory* (user-file ""))
   ;; Apps opened from Finder have no locale, and shells then mangle accents.
   (unless (or (sb-posix:getenv "LANG") (sb-posix:getenv "LC_ALL"))
-    (push '("LANG" . "en_US.UTF-8") *shell-environment*)))
+    (push '("LANG" . #+darwin "en_US.UTF-8" #-darwin "C.UTF-8") *shell-environment*)))
 
 (defun shell-environment ()
   (append (loop for (name . value) in *shell-environment*
@@ -98,7 +99,8 @@ and so the garbage collector, don't exist there. Every argument is ready C data.
                                      :pointer (cffi:null-pointer) :pointer winsize :int)))
       (declare (type (signed-byte 32) pid))
       (when (zerop pid)
-        (cffi:foreign-funcall "sigprocmask" :int 3 :pointer signals
+        (cffi:foreign-funcall "sigprocmask" :int #+darwin 3 #-darwin 2 ; SIG_SETMASK
+                              :pointer signals
                               :pointer (cffi:null-pointer) :int)
         (loop for fd of-type (integer 0 1024) from 3 below 1024
               do (cffi:foreign-funcall "close" :int fd :int))
@@ -113,7 +115,8 @@ and so the garbage collector, don't exist there. Every argument is ready C data.
     (cffi:with-foreign-object (winsize :uint16 4)
       (set-winsize winsize columns rows width height)
       (cffi:foreign-funcall-varargs "ioctl" (:int (shell-fd shell)
-                                             :unsigned-long #x80087467) ; TIOCSWINSZ
+                                             :unsigned-long ; TIOCSWINSZ
+                                             #+darwin #x80087467 #-darwin #x5414)
                                     :pointer winsize :int))))
 
 (defvar *read-buffer* (make-array 65536 :element-type '(unsigned-byte 8)))
@@ -221,21 +224,12 @@ that's the only one."
     (and pid (/= pid (shell-pid shell)))))
 
 (defun shell-program (shell)
-  "The name of the program that's running, such as \"vim\", or \"\" if macOS won't say."
-  (cffi:with-foreign-object (name :char 256)
-    (let ((length (cffi:foreign-funcall "proc_name" :int (or (shell-program-pid shell) 0)
-                                                    :pointer name :uint32 256 :int)))
-      (if (plusp length) (cffi:foreign-string-to-lisp name :count length) ""))))
+  "The name of the program that's running, such as \"vim\", or \"\" if the system won't say."
+  (process-name (or (shell-program-pid shell) 0))) ; in mac.lisp or linux.lisp
 
 (defun shell-folder (shell)
-  "The folder that program is in, or \"\" if macOS won't say."
-  ;; 9 is PROC_PIDVNODEPATHINFO. The path comes after 152 bytes about the folder.
-  (cffi:with-foreign-object (info :char 2352)
-    (if (= 2352 (cffi:foreign-funcall "proc_pidinfo" :int (or (shell-program-pid shell) 0)
-                                                     :int 9 :uint64 0 :pointer info
-                                                     :int 2352 :int))
-        (cffi:foreign-string-to-lisp info :offset 152)
-        "")))
+  "The folder that program is in, or \"\" if the system won't say."
+  (process-folder (or (shell-program-pid shell) 0)))
 
 (defun stop-shell (shell)
   "Hang up, as closing a window does."

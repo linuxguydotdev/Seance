@@ -72,7 +72,7 @@ OPTIONS are the other slots of a MINIBUFFER: :candidates, :describe, :history."
            (setf (minibuffer-text *minibuffer*) ""))
           ((member key '("<up>" "C-p") :test #'string=) (minibuffer-move -1))
           ((member key '("<down>" "C-n" "TAB") :test #'string=) (minibuffer-move 1))
-          ((string= key "s-v") (minibuffer-insert (clipboard-text)))
+          ((eq 'paste (lookup-key *global-map* key)) (minibuffer-insert (clipboard-text)))
           (text (minibuffer-insert text)))))
 
 (defun draw-minibuffer ()

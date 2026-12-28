@@ -1,6 +1,6 @@
 # Seance
 
-A macOS terminal emulator in Common Lisp (SBCL) on libghostty-vt, extended from the
+A terminal emulator for macOS and Linux in Common Lisp (SBCL) on libghostty-vt, extended from the
 inside like Emacs. It's a personal app, edited by hand and with an LLM. `README.md`
 says what each file holds ("Where things are"); keep that table true.
 
@@ -39,6 +39,8 @@ says what each file holds ("Where things are"); keep that table true.
 - **SDL stays behind `window.lisp`.** Only `window.lisp`, `events.lisp` and `fonts.lisp`
   call `sdl:` functions. If the rest of Seance needs something new from SDL, declare it in
   `sdl.lisp` and give it a plain function in `window.lisp`.
+- **What only one system has goes in `mac.lisp` or `linux.lisp`**, under the same name in
+  both where the rest of Seance calls it. Elsewhere use `#+darwin` only for a value or two.
 - A new file goes in `seance.asd`, above `bindings`. `restore-functions` reads that
   list, so loading a file twice has to be harmless.
 - Leave `vendor/cl-libghostty` unmodified.

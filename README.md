@@ -6,8 +6,8 @@ same package, with the same functions. libghostty-vt works out what the screen
 looks like. Everything else (the shell connection, drawing, keys, commands) is
 Lisp you can replace while the terminal runs.
 
-It's a prototype. It needs an Apple Silicon Mac with SBCL,
-Quicklisp, Zig and SDL3 (`brew install sbcl zig sdl3 sdl3_ttf`).
+It's a prototype. It needs SBCL, Quicklisp, SDL3 and SDL3_ttf, on an Apple Silicon Mac
+(`brew install sbcl sdl3 sdl3_ttf`) or on Linux, below.
 
 ## Run it
 
@@ -18,10 +18,10 @@ windows on a program's main thread):
 ./seance
 ```
 
-Or build the app, below. Close either with Cmd-Q, or by typing `exit` in the last shell.
+Or build the app, below. Close either with Cmd-Q, or Ctrl-Shift-Q on Linux, or by typing `exit` in the last shell.
 
 Your configuration is `~/.config/seance/init.lisp`, for both. Seance makes it from
-the `init.lisp` in this folder the first time it starts, and Cmd-, opens it.
+the `init.lisp` in this folder the first time it starts, and Cmd-, or `M-SPC c e` opens it.
 
 ## Build the app
 
@@ -39,10 +39,49 @@ that's what Homebrew's SBCL and SDL3 are built for.
 takes seconds instead of minutes. The version number is in `seance.asd`, the name
 and bundle identifier are at the top of the script, and the icon is in `assets/`.
 
+## Linux
+
+It runs on Wayland and X11, on x86-64 and ARM. Install SBCL, SDL3, SDL3_ttf, fontconfig, a
+monospace font, a C compiler, libffi's headers, curl and xdg-utils. On Debian or Ubuntu:
+
+```
+sudo apt install sbcl libsdl3-0 libsdl3-ttf-0 fontconfig fonts-dejavu-core gcc \
+                 libffi-dev pkg-config curl xdg-utils
+```
+
+SDL3 3.2 is enough. Quicklisp comes from [its own site](https://www.quicklisp.org/beta/).
+Then `./seance` starts it from source. The first time, that builds libghostty-vt, for which it
+downloads Zig. To make an app of it:
+
+```
+scripts/build-linux.sh --install
+```
+
+That installs it in `~/.local`, with an entry for the desktop's menu. Without `--install` it
+only makes the folder `build/seance` and an archive of it. SDL3 isn't in there, so a computer
+it's copied to needs `libsdl3-0` and `libsdl3-ttf-0`.
+
+Starting the app again opens another window of the one that's running.
+
+It uses the fonts fontconfig has for `monospace`, and opens files with the `emacsclient` on
+your `PATH`, or else `xdg-open`. Selecting text also copies it for the middle mouse button, in
+any program. `(setf *middle-button-pastes* nil)` turns that off.
+
 ## Keys
 
-In key names `s-` is Cmd, `C-` is Ctrl and `M-` is Option, like in Emacs. Keys
+In key names `s-` is Cmd, `C-` is Ctrl and `M-` is Option, or Alt on Linux, like in Emacs. Keys
 that aren't in this table go to the shell.
+
+The keys with Cmd are only on the Mac. Linux has these instead, and the leader key has the rest:
+
+| Key on Linux | Does |
+|---|---|
+| Ctrl-Shift-C, Ctrl-Shift-V | Copy, paste |
+| Ctrl-Shift-N, Ctrl-Shift-T | New window, new tab |
+| Ctrl-Shift-W | End this shell and close its pane |
+| Ctrl-Shift-Q | Close Seance |
+
+The others are the same on both. This is the Mac's list:
 
 | Key | Does |
 |---|---|
@@ -71,13 +110,16 @@ Emacs. Press it, let go, and then type one of these:
 | W then W, C, O, = | Next pane, close this pane, close the others, make them the same size |
 | Tab then N, D, R | New tab, close tab, rename tab |
 | Tab then 1 to 9, ], [ | Go to that tab, the next, the previous |
-| O then F | New window |
+| O then F, O | New window, next window |
+| T then =, - | Bigger, smaller text |
+| T then U, D, B, K | Scroll up, down, to the bottom, clear |
+| C then E, R | Open `init.lisp`, and load it again |
 | Q then F | Close this window |
 | H and a letter | Help, as after Option-H |
 | : and ; | Run a command by name, evaluate Lisp |
 | Q then Q | Close Seance |
 
-If another app has Option-Space, choose another key in `init.lisp`, and add your own:
+If another app has Option-Space, as GNOME and KDE do with Alt-Space, choose another key in `init.lisp`, and add your own:
 
 ```lisp
 (use-leader-key "M-m")
@@ -139,7 +181,7 @@ as "ended". Closing the last window quits. To change that, put these in `init.li
 
 ```lisp
 (setf *close-window-ends-shells* nil)   ; keep them running, and get them back with Cmd-B
-(setf *quit-with-last-window* nil)      ; the Dock icon opens a window again
+(setf *quit-with-last-window* nil)      ; the Dock icon, or starting it again, opens a window
 (setf *ended-buffers* 50)
 ```
 
@@ -189,14 +231,14 @@ before any app sees them, such as Cmd-Tab and Cmd-Space, can't be bound.
 Files open with the command in `*editor*`, which you can set in `init.lisp`:
 
 ```lisp
-(setf *editor* '("/opt/homebrew/bin/emacsclient" "-n"))           ; what it is now
+(setf *editor* '("/opt/homebrew/bin/emacsclient" "-n"))           ; what it is on a Mac
 (setf *editor* '("/usr/local/bin/code" "-g" "{file}:{line}"))     ; VS Code
 ```
 
 Give the program's folder too, because an app doesn't have your shell's `PATH`. Without
 `{file}`, `+LINE` and the file go at the end. If `emacsclient` finds an Emacs that has no
 window, Seance adds `-c` to get one. If the command fails, `*fallback-editor*` is used,
-which is macOS's text editor.
+which is macOS's text editor, or `xdg-open`.
 
 The app opens the source it was built from if that's on this Mac. If not, it opens its
 own copy, which is read-only: put your changes in `init.lisp`.
@@ -429,15 +471,16 @@ on the ones above it.
 | `develop.lisp` | Commands for changing Seance: Option-:, find source, load init, restore, plugins, the Sly server |
 | `help.lisp` | Option-H: looking up what's defined, and `show-help`, which puts it on screen |
 | `bindings.lisp` | The default keys, all in one place |
-| `mac.lisp` | What only macOS has: calling Objective-C, sharing keys with the menu bar, and the Dock icon |
+| `mac.lisp` | What only macOS has: asking about programs and fonts, calling Objective-C, sharing keys with the menu bar, and the Dock icon |
+| `linux.lisp` | What only Linux has: the same about programs and fonts, and opening a window when you start it again |
 | `main.lisp` | `start`, and the frame loop: input, the shells, and drawing every window |
-| `app.lisp` | Starting inside `Seance.app` |
+| `app.lisp` | Starting as an app, on either |
 
 | Elsewhere | |
 |---|---|
 | `init.lisp` | The configuration new users start with |
 | `seance`, `run.lisp`, `load.lisp` | Starting from source |
-| `scripts/build.sh`, `scripts/test.sh` | Building the app, running the tests |
+| `scripts/build.sh`, `scripts/build-linux.sh`, `scripts/test.sh` | Building the app on a Mac and on Linux, running the tests |
 | `tests/tests.lisp` | Checks that don't need a window |
 | `assets/icon.svg`, `assets/icon-small.svg` | The app's icon, and a bolder drawing of it for 32 pixels and below |
 | `vendor/cl-libghostty` | The binding, unmodified, pinned at commit 39c4b33. It builds libghostty-vt 1.0.2. |

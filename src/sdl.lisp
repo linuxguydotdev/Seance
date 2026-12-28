@@ -31,15 +31,19 @@
 (in-package :seance)
 
 (defun load-bundled-libraries (folder)
-  "Load SDL3 and libghostty-vt from FOLDER in the app."
+  "Load SDL3 and libghostty-vt from FOLDER in the app. On Linux, SDL3 is the system's."
+  #-darwin
+  (mapc #'cffi:load-foreign-library '(cffi::libffi sdl::libsdl3 sdl::libsdl3-ttf))
+  #+darwin
   (cffi:load-foreign-library "/usr/lib/libffi.dylib")
+  #+darwin
   (dolist (name '("libSDL3.0.dylib" "libSDL3_ttf.0.dylib"))
     (cffi:load-foreign-library (namestring (merge-pathnames name folder))))
-  (vt:load-library (namestring (merge-pathnames "libghostty-vt.1.dylib" folder))))
+  (vt:load-library (namestring (merge-pathnames (vt::library-filename) folder))))
 
 (defun forget-libraries ()
   "Close every C library before saving the app, or it would look for them in the
-folders this Mac has them in."
+folders this computer has them in."
   (dolist (library (cffi:list-foreign-libraries))
     (cffi:close-foreign-library library))
   (setf vt::*library* nil))
@@ -108,6 +112,8 @@ type)...), such as (\"SDL_RenderLine\" sdl::render-line sdl:bool (renderer :poin
   ("SDL_SetCursor" set-cursor bool (cursor :pointer))
   ("SDL_GetClipboardText" get-clipboard-text :pointer) ; to SDL_free
   ("SDL_SetClipboardText" set-clipboard-text bool (text :string))
+  ("SDL_GetPrimarySelectionText" get-primary-selection-text :pointer) ; to SDL_free
+  ("SDL_SetPrimarySelectionText" set-primary-selection-text bool (text :string))
   ;; drawing
   ("SDL_CreateRenderer" create-renderer :pointer (window :pointer) (name :pointer))
   ("SDL_DestroyRenderer" destroy-renderer :void (renderer :pointer))

@@ -28,5 +28,6 @@
                (:file "help")         ; reading about all of it, after Option-H
                (:file "bindings")     ; the default keys
                (:file "mac" :if-feature :darwin) ; what only macOS has
+               (:file "linux" :if-feature :linux) ; and what only Linux has
                (:file "main")         ; startup and the frame loop
-               (:file "app")))        ; starting inside Seance.app
+               (:file "app")))        ; starting as an app

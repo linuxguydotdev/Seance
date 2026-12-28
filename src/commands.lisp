@@ -13,7 +13,11 @@
 
 (defcommand paste ()
   "Paste the clipboard into the shell."
-  (let ((bytes (sb-ext:string-to-octets (clipboard-text) :external-format :utf-8)))
+  (paste-text (clipboard-text)))
+
+(defun paste-text (text)
+  "Send TEXT to the shell as something pasted, which it may treat unlike typing."
+  (let ((bytes (sb-ext:string-to-octets text :external-format :utf-8)))
     (when (plusp (length bytes))
       (send-bytes (vt:paste-encode bytes :bracketed (terminal-mode-p 2004)))
       (scroll-view-to-bottom))))

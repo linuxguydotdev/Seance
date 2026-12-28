@@ -22,6 +22,13 @@
            (when (> (now) deadline) (return nil))
            (sleep 0.01)))
 
+(defun press (keys)
+  "Press KEYS, such as \"M-SPC b b\"."
+  (dolist (key (split-words keys))
+    (handle-key key :modifiers (loop for (prefix modifier) in '(("s-" :super) ("M-" :meta)
+                                                                ("C-" :control))
+                                     when (search prefix key) collect modifier))))
+
 (defun on-screen-p (text) (search text (screen-text)))
 
 (defmacro sent-by (&body body)
@@ -185,7 +192,8 @@
        (let ((*test-setting* '(3 4))) (search "Value: (3 4)" (help-text '*test-setting*))))
 (check "help says so when there's no documentation"
        (search "no documentation" (help-text '*test-undocumented*)))
-(check "help shows keys" (search "Keys: s-c" (help-text 'copy)))
+(check "help shows keys" (search (format nil "Keys: ~A" #+darwin "s-c" #-darwin "C-C")
+                                 (help-text 'copy)))
 (check "help shows an accessor's slot documentation"
        (search "Which part." (help-text 'test-thing-part)))
 (check "help says where things are defined"
@@ -355,7 +363,7 @@
 (check "Option-H K shows the next key's command, also from help"
        (progn (handle-key "M-h" :modifiers '(:meta))
               (handle-key "k" :text "k")
-              (handle-key "s-c" :modifiers '(:super))
+              (press (where-is 'help-copy *help-map*))
               (eq 'help-copy (help-page-symbol *help*))))
 (check "Option-H B finds a prefix by its description, and lists its keys"
        (progn (handle-key "M-h" :modifiers '(:meta))
@@ -617,8 +625,8 @@
       (check "a new tab has a shell of its own, below the tab bar"
              (and (= 2 (length *tabs*)) (equal '((0 24 1000 576)) (places))
                   (not (member fourth (list first second third)))))
-      (handle-key "s-1" :modifiers '(:super))
-      (check "Cmd-1 goes to the first tab, and its pane" (eq second *terminal*))
+      (press "M-SPC TAB 1")
+      (check "the leader key, Tab and 1 goes to the first tab, and its pane" (eq second *terminal*))
       (handle-mouse 300 10 '(:left) 0)
       (handle-mouse 300 10 '() 0)
       (check "a click on the bar goes to a tab" (eq fourth *terminal*))
@@ -652,12 +660,12 @@
       (handle-mouse 10 10 '() -1)
       (check "the mouse scrolls help, and can't click what's under it"
              (and (eq pane *pane*) (plusp (help-page-scroll *help*))))
-      (handle-key "s-w" :modifiers '(:super))
+      (press #+darwin "s-w" #-darwin "C-W")
       (check "Cmd-W closes help, not the shell under it"
              (and (null *help*) (null *minibuffer*) (member fifth *terminals*)))
       (handle-key "M-h" :modifiers '(:meta))
       (handle-key "?" :text "?")
-      (handle-key "s-[" :modifiers '(:super))
+      (press "M-SPC w W")
       (check "a pane key closes help and goes to the pane"
              (and (null *help*) (not (eq pane *pane*))))
       (close-terminal fifth))

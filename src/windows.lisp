@@ -10,7 +10,8 @@ shows. You can still read their text: they're in SWITCH-BUFFER. NIL keeps them r
 
 (defvar *quit-with-last-window* t
   "T quits when you close the last window. NIL keeps Seance running without one. Then the
-icon in the Dock opens a window, and so does (new-window) from Emacs.")
+icon in the Dock opens a window, or starting Seance again on Linux, and so does (new-window)
+from Emacs.")
 
 (defvar *window-offset* 28
   "Points right and down from the current window that a new one opens.")

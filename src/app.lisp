@@ -1,5 +1,6 @@
-;;;; app.lisp — what's different when Seance runs as Seance.app: scripts/build.sh
-;;;; saves the loaded program with SAVE-APP, and macOS starts it in APP-MAIN.
+;;;; app.lisp — what's different when Seance runs as an app: Seance.app on a Mac, or a folder
+;;;; on Linux. scripts/build.sh or scripts/build-linux.sh saves the loaded program with
+;;;; SAVE-APP, and the system starts it in APP-MAIN.
 
 (in-package :seance)
 
@@ -9,19 +10,23 @@
   ;; Apps opened from Finder have no locale to work these out from.
   (setf sb-impl::*default-external-format* :utf-8
         sb-alien::*default-c-string-external-format* :utf-8)
-  (sb-ext:save-lisp-and-die core :toplevel 'app-main))
+  ;; On Linux it's one file that runs, and what follows its name is for APP-MAIN, not SBCL.
+  (sb-ext:save-lisp-and-die core :toplevel 'app-main
+                                 #-darwin :executable #-darwin t
+                                 #-darwin :save-runtime-options #-darwin t))
 
 (defun app-main ()
   (sb-ext:disable-debugger)             ; there's no shell to type into it from
-  (let ((contents (uiop:pathname-parent-directory-pathname
-                   (uiop:pathname-directory-pathname
-                    (truename sb-ext:*runtime-pathname*)))))
+  #+linux (when (ask-running-seance) (sb-ext:exit :code 0 :abort t))
+  (let ((folder (uiop:pathname-directory-pathname (truename sb-ext:*runtime-pathname*))))
+    #+darwin (setf folder (uiop:pathname-parent-directory-pathname folder)) ; Contents
     (setf *in-app* t
-          *seance-directory* (merge-pathnames "Resources/" contents)
+          *seance-directory* #+darwin (merge-pathnames "Resources/" folder) #-darwin folder
           *default-pathname-defaults* (user-homedir-pathname))
-    (load-bundled-libraries (merge-pathnames "Frameworks/" contents)))
+    (load-bundled-libraries #+darwin (merge-pathnames "Frameworks/" folder) #-darwin folder))
   (load-lisp-init)
   (start)
+  #+linux (stop-listening-for-windows)
   (sb-ext:exit :code 0 :abort t))
 
 (defun load-lisp-init ()
