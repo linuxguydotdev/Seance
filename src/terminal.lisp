@@ -131,7 +131,9 @@ when there are more than *ENDED-BUFFERS*."
     (setf (terminal-shell terminal) nil
           (terminal-ended terminal) (now)
           (terminal-selection terminal) nil)
-    (let ((ended (sort (remove-if-not #'terminal-ended *terminals*) #'> :key #'terminal-ended)))
+    ;; A copy, because SORT changes its list and REMOVE-IF-NOT's may be part of *TERMINALS*.
+    (let ((ended (sort (copy-list (remove-if-not #'terminal-ended *terminals*))
+                       #'> :key #'terminal-ended)))
       (mapc #'close-terminal (nthcdr *ended-buffers* ended)))))
 
 (defun make-screen (terminal)

@@ -642,10 +642,12 @@
       (close-terminal f)
       (settle)
       (check "a window closes when its last shell exits" (equal (list one) *windows*)))
-    (let ((*ended-buffers* 1))
-      (end-terminal (open-terminal))
-      (check "only so many ended buffers are kept"
-             (= 1 (count-if #'terminal-ended *terminals*))))
+    (let* ((*ended-buffers* 1) (running (running-terminals)) (last (open-terminal)))
+      (end-terminal last)
+      (check "only so many ended buffers are kept, the last to end"
+             (equal (list last) (remove-if-not #'terminal-ended *terminals*)))
+      (check "and every running one"
+             (equal running (running-terminals))))
     (setf *terminal* (first (running-terminals)))
     (show-current-terminal)
     (let ((*quit-with-last-window* nil))
