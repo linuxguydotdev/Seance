@@ -335,13 +335,20 @@ unless its command is in *HELP-COMMANDS*.")
   "Find words in names and in what's written about them."
   (ask-for-help "Search help: " :documentation t))
 
+(defun binding-text (command)
+  "How what a key is bound to is listed, a keymap included: what it is, and what it's for."
+  (if (hash-table-p command)
+      (format nil "~24A ~@[~A~]" (format nil "+~D more" (hash-table-count command))
+              (keymap-description command))
+      (let ((summary (command-summary command)))
+        (if (and (string= summary "") (not (symbolp command)))
+            (command-name command)      ; there's room for all of it
+            (format nil "~24A ~A" (command-name command (unless (symbolp command) 24))
+                    summary)))))
+
 (defun binding-line (binding)
   "How (keys . command), or (keys . keymap), is listed."
-  (destructuring-bind (keys . command) binding
-    (if (hash-table-p command)
-        (format nil "~12A ~24A ~@[~A~]" keys (format nil "+~D more" (hash-table-count command))
-                (keymap-description command))
-        (format nil "~12A ~(~24A~) ~A" keys command (command-summary command)))))
+  (format nil "~12A ~A" (car binding) (binding-text (cdr binding))))
 
 (defun show-prefix-help (keys keymap)
   "Show what the keys after KEYS, the ones in KEYMAP, are for, and list them."
@@ -350,13 +357,21 @@ unless its command is in *HELP-COMMANDS*.")
                      (mapcar (lambda (binding) (indent (binding-line binding)))
                              (keymap-bindings keymap (concatenate 'string keys " ") t)))))
 
+(defun show-binding-help (keys command)
+  "Show what there is to read about COMMAND, which KEYS are bound to."
+  (cond ((hash-table-p command) (show-prefix-help keys command))
+        ((symbolp command) (show-symbol-help command))
+        (t (let ((summary (command-summary command)))
+             (show-help (format nil "~A (key)~2%~A~2%  Runs: ~A" keys
+                                (indent (if (string= summary "")
+                                            "It has no description."
+                                            summary))
+                                (command-name command)))))))
+
 (defcommand describe-bindings ()
   "List every key, and read about the one you choose."
   (ask "Key: " (lambda (binding)
-                 (destructuring-bind (keys . command) binding
-                   (if (hash-table-p command)
-                       (show-prefix-help keys command)
-                       (show-symbol-help command))))
+                 (show-binding-help (car binding) (cdr binding)))
        :candidates (lambda (text)
                      (remove-if-not (lambda (binding)
                                       (contains-words-p (split-words text)
@@ -366,15 +381,14 @@ unless its command is in *HELP-COMMANDS*.")
 
 (defcommand describe-key ()
   "Read about what the next key you press does."
-  (read-key-to-describe (lambda (keys command)
-                          (declare (ignore keys))
-                          (show-symbol-help command))))
+  (read-key-to-describe 'show-binding-help))
 
 (defcommand describe-key-briefly ()
   "Say what the next key you press does, in the bottom bar."
   (read-key-to-describe (lambda (keys command)
-                          (message "~A runs ~(~A~): ~A" keys command
-                                   (command-summary command)))))
+                          (let ((summary (command-summary command)))
+                            (message "~A runs ~A~@[: ~A~]" keys (command-name command)
+                                     (when (string/= summary "") summary))))))
 
 (defun read-key-to-describe (function)
   "Call FUNCTION with the next key sequence and its command, if it has one."

@@ -106,6 +106,49 @@
   (check "define-keys binds each key"
          (and (eq 'one (key-binding map "a")) (eq 'two (key-binding map "b c")))))
 
+(defvar *test-runs* '() "What the keys below have done.")
+
+(let ((map (make-keymap)) (group (make-keymap)) (amount 2))
+  (define-keys map
+    "a" (push (* amount 10) *test-runs*)
+    "b" (push "b" *test-runs*) :description "Push a letter"
+    "c" (lambda () (push :lambda *test-runs*)) :description "A function"
+    "d" #'test-command
+    "e" 'test-command
+    "f" (error "oh dear")
+    "g" group :description "Group"
+    "h" 'test-command
+    "h" nil)
+  (flet ((line (key) (binding-line (cons key (key-binding map key))))
+         (help (key)
+           (show-binding-help key (key-binding map key))
+           (prog1 (help-page-text *help*) (setf *help* nil))))
+    (check "an expression waits for its key" (null *test-runs*))
+    (define-key *global-map* "s-<f12>" map)
+    (loop for key in '("a" "a" "b" "c")
+          do (handle-key "s-<f12>" :modifiers '(:super))
+             (handle-key key :text key))
+    (define-key *global-map* "s-<f12>" nil)
+    (check "and runs each time it's pressed" (equal '(:lambda "b" 20 20) *test-runs*))
+    (check "commands, functions and NIL are bound as they are"
+           (and (eq #'test-command (key-binding map "d")) (eq 'test-command (key-binding map "e"))
+                (eq group (key-binding map "g")) (null (key-binding map "h"))))
+    (check "a failing expression is reported"
+           (progn (call-command (key-binding map "f")) (search "oh dear" (first *messages*))))
+    (check "a list of keys has the description, or else the expression"
+           (and (search "Push a letter" (line "b")) (search "(push " (line "b"))
+                (search "A function" (line "c")) (search "Group" (line "g"))
+                (search "(push (* amount 10) *test-runs*)" (line "a"))
+                (search "test-command" (line "d")) (search "A test." (line "d"))))
+    (check "help has both"
+           (and (search "Push a letter" (help "b"))
+                (search "(push \"b\" *test-runs*)" (help "b"))
+                (search "no description" (help "a")) (search "A test." (help "e"))))))
+(check "a command keeps its own description, and a key needs something to run"
+       (flet ((fails (form) (null (ignore-errors (funcall (compile nil `(lambda () ,form))) t))))
+         (and (fails '(define-keys (make-keymap) "a" 'test-command :description "No"))
+              (null (ignore-errors (macroexpand-1 '(define-keys (make-keymap) "a")))))))
+
 (let ((map (make-keymap)))
   (define-prefix map "g" "Test group")
   (define-key map "g a" 'test-command)

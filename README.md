@@ -138,6 +138,19 @@ so does the `which-key` plugin:
   "g c" 'git-commit)
 ```
 
+A key can also run any expression, without a command for it. It's evaluated each time you
+press the key, and `:description` says what it's for:
+
+```lisp
+(define-keys *leader-map*
+  "g g" (send-string (format nil "git status~%")) :description "Git status"
+  "g l" (send-string (format nil "git log~%")))
+```
+
+Without a description, the lists of keys show the expression. A command has its docstring
+there. Since `define-keys` doesn't evaluate a call until the key is pressed, use `define-key`
+if a call has to work out what to bind: `(define-key map "w" (key-binding *leader-map* "w"))`.
+
 `define-prefix` works on any keymap, so `(define-prefix *global-map* "s-j" "Mine")` describes
 the keys after Cmd-J. Use it on a group that's already there to change its description.
 
@@ -286,6 +299,7 @@ until you pick a restart.
 | Say something | `(message "~D files" 3)` |
 | Ask for a line of text | `(ask "Name: " (lambda (name) ...))` |
 | Make a command and bind it | `defcommand`, `define-key`, or `define-keys` for several, with `*global-map*` or `*leader-map*` |
+| Bind a key to any expression | `(define-keys *leader-map* "g g" (send-string "git ") :description "Git")` |
 | Say what a group of keys is for | `(define-prefix *leader-map* "g" "Git")`, `keymap-description` |
 | Open things | `(split-pane :right)`, `(open-tab)`, `(open-terminal)`, `(new-buffer)`, `(new-window)` |
 | Find and show a buffer | `(show-terminal (buffer-named "logs"))`, `*terminals*`, `*tabs*`, `*pane*` |

@@ -155,16 +155,40 @@ arguments from a key, so make any arguments optional."
 (defvar *last-command* nil "The command that ran before it.")
 (defvar *this-key* nil "The keys that ran it, such as \"s-1\", or NIL if it wasn't run from a key.")
 
-(defun call-command (name)
-  "Run the command NAME the way a key does. An error is reported in the bottom bar."
-  (let ((*this-command* name))
-    (reporting-errors ((string-downcase name))
-      (funcall name)))
-  (setf *last-command* name))
+(defstruct key-action
+  "What a key runs when DEFINE-KEYS was given an expression and not a command's name."
+  function                 ; it evaluates the expression
+  form                     ; the expression, for help to show
+  description)             ; what it's for, or NIL
 
-(defun command-summary (name)
-  "The first line of NAME's documentation."
-  (let ((text (or (documentation name 'function) "")))
+(defun call-command (command)
+  "Run COMMAND, a name or whatever else a key is bound to, the way a key does. An error is
+reported in the bottom bar."
+  (let ((*this-command* command))
+    (reporting-errors ((command-name command 40))
+      (funcall (if (key-action-p command) (key-action-function command) command))))
+  (setf *last-command* command))
+
+(defun command-name (command &optional width)
+  "COMMAND, a name or whatever else a key is bound to, as text on one line. It's cut short if
+it's longer than WIDTH."
+  (let* ((*package* (find-package :seance)) (*print-case* :downcase) (*print-pretty* nil)
+         (text (substitute #\Space #\Newline
+                           (typecase command
+                             (symbol (string-downcase command))
+                             (key-action (prin1-to-string (key-action-form command)))
+                             (function (prin1-to-string (sb-kernel:%fun-name command)))
+                             (t (prin1-to-string command))))))
+    (if (and width (> (length text) width))
+        (concatenate 'string (subseq text 0 (- width 3)) "...")
+        text)))
+
+(defun command-summary (command)
+  "The first line of what COMMAND's documentation says, or \"\" if it has none."
+  (let ((text (or (typecase command
+                    (key-action (key-action-description command))
+                    ((or symbol function) (documentation command 'function)))
+                  "")))
     (subseq text 0 (position #\Newline text))))
 
 ;;; ---------------------------------------------------------------------------
@@ -207,7 +231,8 @@ arguments from a key, so make any arguments optional."
             key)))
 
 (defun define-key (keymap keys command)
-  "Make KEYS run COMMAND, a symbol. NIL unbinds them."
+  "Make KEYS run COMMAND, a symbol. It can also be a function, or a keymap for the keys that
+follow. NIL unbinds them. To give an expression to run instead, use DEFINE-KEYS."
   (loop for (key . more) on (mapcar #'canonical-key (split-words keys))
         do (cond ((and more (hash-table-p (gethash key keymap)))
                   (setf keymap (gethash key keymap)))
@@ -216,10 +241,44 @@ arguments from a key, so make any arguments optional."
                  (t (remhash key keymap))))
   command)
 
-(defun define-keys (keymap &rest keys-and-commands)
-  "DEFINE-KEY for several: (define-keys *leader-map* \"g s\" 'git-status \"g c\" 'git-commit)."
-  (loop for (keys command) on keys-and-commands by #'cddr
-        do (define-key keymap keys command)))
+(defmacro define-keys (keymap &body keys-and-commands)
+  "DEFINE-KEY for several. Each key has a command's name, or an expression to evaluate
+whenever it's pressed, which can have a description for help and which-key to show:
+  (define-keys *leader-map*
+    \"g c\" 'git-commit
+    \"g s\" (send-string (format nil \"git status~%\")) :description \"Git status\")
+What's quoted, a variable, NIL, #'NAME and (lambda () ...) are bound as they are, as
+DEFINE-KEY does it. It also takes a binding that has to be worked out first."
+  (let ((map (gensym "KEYMAP")))
+    `(let ((,map ,keymap))
+       ,@(loop while keys-and-commands
+               collect (let ((keys (pop keys-and-commands)))
+                         (when (or (keywordp keys) (null keys-and-commands))
+                           (error "DEFINE-KEYS: ~S isn't a key with something to run" keys))
+                         `(define-key ,map ,keys
+                            ,(key-binding-form
+                              (pop keys-and-commands)
+                              (when (eq :description (first keys-and-commands))
+                                (pop keys-and-commands)
+                                (pop keys-and-commands))))))
+       nil)))
+
+(defun key-binding-form (form description)
+  "The code DEFINE-KEYS has for binding a key to FORM. DESCRIPTION is code too, or NIL."
+  (let ((as-it-is (or (atom form) (member (first form) '(quote function lambda)))))
+    (cond ((not as-it-is)
+           `(make-key-action :function (lambda () (with-lock ,form))
+                             :form ',form :description ,description))
+          (description `(describe-binding ,form ',form ,description))
+          (t form))))
+
+(defun describe-binding (binding form description)
+  "BINDING, which FORM gave, with a DESCRIPTION for the key that gets it."
+  (etypecase binding
+    (null nil)
+    (hash-table (setf (keymap-description binding) description) binding)
+    (symbol (error "~A is described by its own documentation, not by :DESCRIPTION" binding))
+    (function (make-key-action :function binding :form form :description description))))
 
 (defun lookup-key (keymap key)
   "What KEY does in KEYMAP: a command, another keymap if more keys follow, or NIL."
