@@ -842,6 +842,12 @@
                         (equal '("Regular" "Bold") (subseq (styles) 0 2))))
                (let ((*font* "LN Mono Light"))
                  (check "or for one style" (equal '("Light" "Bold") (subseq (styles) 0 2))))
+               (check "a style can follow the short name, the regular one too"
+                      (loop for style in '("Regular" "Bold" "Light")
+                            always (multiple-value-bind (face styled)
+                                       (installed-face (format nil "ln mono ~A" style))
+                                     (and styled (equal style (font-face-style face))))))
+               (check "but not one it doesn't have" (null (installed-face "LN Mono Heavy")))
                (let ((*bold-font* "LN Mono"))
                  (check "and without a style, bold is still bold"
                         (equal "Bold" (second (styles))))))
