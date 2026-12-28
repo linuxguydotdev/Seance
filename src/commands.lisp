@@ -48,7 +48,11 @@
          :candidates (lambda (text)
                        (let ((words (split-words text)))
                          (remove-if-not (lambda (family)
-                                          (contains-words-p words (font-family-line family)))
+                                          (contains-words-p
+                                           words (format nil "~A~{ ~@[~A~]~}"
+                                                         (font-family-line family)
+                                                         (mapcar #'font-face-full-name
+                                                                 (rest family)))))
                                         families)))
          :describe 'font-family-line)))
 

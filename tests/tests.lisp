@@ -832,6 +832,19 @@
              (let ((*font* "Test Mono Light"))
                (check "a style can follow the family"
                       (equal '("Light" "Bold" "Italic" "Bold Italic") (styles))))
+             (let ((*installed-fonts*
+                     (list* (face "Long Name Mono" "Regular" 400 :full-name "LN Mono")
+                            (face "Long Name Mono" "Bold" 700 :full-name "LN Mono Bold")
+                            (face "Long Name Mono" "Light" 300 :full-name "LN Mono Light")
+                            fonts)))
+               (let ((*font* "ln mono"))
+                 (check "a font's full name will do for its family"
+                        (equal '("Regular" "Bold") (subseq (styles) 0 2))))
+               (let ((*font* "LN Mono Light"))
+                 (check "or for one style" (equal '("Light" "Bold") (subseq (styles) 0 2))))
+               (let ((*bold-font* "LN Mono"))
+                 (check "and without a style, bold is still bold"
+                        (equal "Bold" (second (styles))))))
              (let ((*font* "Plain"))
                (check "a family without bold or italic uses what it has"
                       (equal '("Regular" "Regular" "Regular" "Regular") (styles))))

@@ -268,6 +268,9 @@ Name a font family in `init.lisp`, or point at a font file:
 (setf *font* "~/Fonts/Mine-Regular.ttf")               ; a file
 ```
 
+On a Mac the short name that some fonts have works too, such as `MonaspiceRn NFM` for
+MonaspiceRn Nerd Font Mono.
+
 `search-fonts`, from Option-X, lists the families that are installed. Type part of a name, or
 `fixed` for the ones where all characters have the same width, which a terminal needs. Return
 uses the one you chose until you quit, and says what to put in `init.lisp` to keep it. The
