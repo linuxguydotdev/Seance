@@ -7,6 +7,7 @@
   "One style of a font, such as Menlo Bold."
   family                   ; NIL for a file that isn't installed
   style                    ; such as "Bold Italic"
+  full-name                ; what other programs may call it, or NIL. It can be shorter.
   file
   number                   ; its place in FILE, which can hold several. NIL if it isn't known.
   (weight 400)             ; 400 is regular and 700 is bold
@@ -50,19 +51,43 @@ fixed width first."
       (dolist (face faces best)
         (when (or (null best) (< (badness face) (badness best))) (setf best face))))))
 
+(defun ends-with-style-p (name face)
+  "Whether NAME ends with the name of FACE's style."
+  (uiop:string-suffix-p (string-downcase name) (string-downcase (font-face-style face))))
+
+(defun face-by-short-name (name)
+  "The face that NAME means, if it's the short name of a family and then a style. NIL if not."
+  ;; The full name of a regular style is often just a short name for the family:
+  ;; "MonaspiceRn NFM" is MonaspiceRn Nerd Font Mono.
+  (dolist (face (installed-fonts))
+    (let* ((short (font-face-full-name face))
+           (end (length short)))
+      (when (and short (< end (length name)) (char= #\Space (char name end))
+                 (string-equal short name :end2 end) (not (ends-with-style-p short face)))
+        (let ((found (find-if (lambda (other)
+                                (and (equal (font-face-family other) (font-face-family face))
+                                     (string-equal (font-face-style other) name
+                                                   :start2 (1+ end))))
+                              (installed-fonts))))
+          (when found (return found)))))))
+
 (defun installed-face (name)
   "The face that NAME means: a family, such as \"Menlo\", or a family and a style, such as
-\"Menlo Bold\". The second value is true if it had a style. NIL if it isn't installed."
+\"Menlo Bold\", or a font's full name. The second value is true if it had a style. NIL if it
+isn't installed."
   (flet ((faces-called (function)
            (remove-if-not (lambda (face) (string-equal name (funcall function face)))
                           (installed-fonts))))
     (let ((family (faces-called #'font-face-family)))
       (if family
           (values (best-face family) nil)
-          (let ((face (first (faces-called (lambda (face)
-                                             (format nil "~A ~A" (font-face-family face)
-                                                     (font-face-style face)))))))
-            (values face (and face t)))))))
+          (let ((face (first (or (faces-called (lambda (face)
+                                                 (format nil "~A ~A" (font-face-family face)
+                                                         (font-face-style face))))
+                                 (faces-called (lambda (face)
+                                                 (or (font-face-full-name face) "")))
+                                 (uiop:ensure-list (face-by-short-name name))))))
+            (values face (and face (ends-with-style-p name face))))))))
 
 (defun font-file-p (name)
   "Whether NAME is a font file, and not a family."
@@ -156,6 +181,7 @@ weight between two of those is between them here too, to the nearest 10."
   "The names of the keys that CORE-TEXT-FACE uses, each with the key itself, which Core Text
 has as a variable. Finding one is slow, so do it once for all fonts."
   (loop for name in '("kCTFontFamilyNameAttribute" "kCTFontStyleNameAttribute"
+                      "kCTFontDisplayNameAttribute"
                       "kCTFontURLAttribute" "kCTFontTraitsAttribute" "kCTFontSymbolicTrait"
                       "kCTFontWeightTrait" "kCTFontWidthTrait")
         collect (cons name (cffi:mem-ref (cffi:foreign-symbol-pointer name) :pointer))))
@@ -215,6 +241,7 @@ KEYS are the CORE-TEXT-KEYS. The weight is still Core Text's: see CONVERT-CORE-T
              (make-font-face
               :family family :file file
               :style (call-with-attribute "kCTFontStyleNameAttribute" #'text)
+              :full-name (call-with-attribute "kCTFontDisplayNameAttribute" #'text)
               :weight (trait traits "kCTFontWeightTrait")
               :width (trait traits "kCTFontWidthTrait")
               :italic (logbitp 0 bits) :fixed-width (logbitp 10 bits)))))))))
