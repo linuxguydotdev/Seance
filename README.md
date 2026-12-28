@@ -88,11 +88,13 @@ To start a group of your own, say what it's for. Cmd-H B shows that next to the 
 so does the `which-key` plugin:
 
 ```lisp
-(define-prefix *leader-map* "g" "Git: look at changes and commit them.")
-(define-key *leader-map* "g s" 'git-status)    ; a command of yours
+(define-prefix *leader-map* "g" "Git")
+(define-keys *leader-map*
+  "g s" 'git-status                     ; commands of yours
+  "g c" 'git-commit)
 ```
 
-`define-prefix` works on any keymap, so `(define-prefix *global-map* "s-j" "...")` describes
+`define-prefix` works on any keymap, so `(define-prefix *global-map* "s-j" "Mine")` describes
 the keys after Cmd-J. Use it on a group that's already there to change its description.
 
 ## Buffers, panes, tabs and windows
@@ -217,8 +219,8 @@ until you pick a restart.
 | Read the screen | `(screen-text)`, `(row-text 0)`, `(terminal-cursor *terminal*)`, `(terminal-title *terminal*)` |
 | Say something | `(message "~D files" 3)` |
 | Ask for a line of text | `(ask "Name: " (lambda (name) ...))` |
-| Make a command and bind it | `defcommand`, `define-key`, with `*global-map*` or `*leader-map*` |
-| Say what a group of keys is for | `(define-prefix *leader-map* "g" "Git.")`, `keymap-description` |
+| Make a command and bind it | `defcommand`, `define-key`, or `define-keys` for several, with `*global-map*` or `*leader-map*` |
+| Say what a group of keys is for | `(define-prefix *leader-map* "g" "Git")`, `keymap-description` |
 | Open things | `(split-pane :right)`, `(open-tab)`, `(open-terminal)`, `(new-buffer)`, `(new-window)` |
 | Find and show a buffer | `(show-terminal (buffer-named "logs"))`, `*terminals*`, `*tabs*`, `*pane*` |
 | Use a shell that isn't current | `(let ((*terminal* (buffer-named "logs"))) (send-string ...))` |

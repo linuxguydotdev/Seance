@@ -187,6 +187,11 @@ arguments from a key, so make any arguments optional."
                  (t (remhash key keymap))))
   command)
 
+(defun define-keys (keymap &rest keys-and-commands)
+  "DEFINE-KEY for several: (define-keys *leader-map* \"g s\" 'git-status \"g c\" 'git-commit)."
+  (loop for (keys command) on keys-and-commands by #'cddr
+        do (define-key keymap keys command)))
+
 (defun lookup-key (keymap key)
   "What KEY does in KEYMAP: a command, another keymap if more keys follow, or NIL."
   (values (gethash key keymap)))
@@ -223,7 +228,7 @@ arguments from a key, so make any arguments optional."
   (setf (gethash keymap *keymap-descriptions*) description))
 
 (defun define-prefix (keymap keys description)
-  "Say what the keys that follow KEYS are for: (define-prefix *leader-map* \"g\" \"Git.\").
+  "Say what the keys that follow KEYS are for: (define-prefix *leader-map* \"g\" \"Git\").
 It can come before or after their DEFINE-KEY. A command on KEYS itself is replaced."
   (let ((prefix (key-binding keymap keys)))
     (unless (hash-table-p prefix)
