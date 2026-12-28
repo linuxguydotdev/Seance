@@ -178,9 +178,16 @@ until SHOW-WINDOW. OPEN-WINDOW, in windows.lisp, also puts a terminal in it."
                 (logior sdl:+window-occluded+ sdl:+window-hidden+ sdl:+window-minimized+))))
 
 (defun discard-window (window)
-  "Close WINDOW before the next frame, whatever is in it. CLOSE-WINDOW is the polite way."
+  "Close WINDOW before the next frame, whatever is in it. CLOSE-WINDOW is the polite way.
+If it had the keyboard, the window that becomes current gets it."
   (setf (window-closing window) t)
-  (run-in-frame-loop (lambda () (destroy-window window))))
+  (run-in-frame-loop
+   (lambda ()
+     (let ((focused (window-focused window)))
+       (destroy-window window)
+       ;; macOS doesn't pick another one by itself. Raising a window also brings Seance to
+       ;; the front, so not when you're using another program.
+       (when (and focused *window*) (focus-window *window*))))))
 
 (defun destroy-window (window)
   "Free WINDOW. Another one becomes current, if there is one. Only the frame loop may."

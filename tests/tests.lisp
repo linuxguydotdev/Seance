@@ -642,6 +642,21 @@
       (close-terminal f)
       (settle)
       (check "a window closes when its last shell exits" (equal (list one) *windows*)))
+    (let ((raised '()))
+      (advise 'focus-window 'test (lambda (original window)
+                                    (push window raised)
+                                    (funcall original window)))
+      (loop for focused in '(nil t)
+            for id from 7
+            do (let ((window (make-instance 'window :id id)))
+                 (open-test-window window)
+                 (setf (window-focused window) focused)
+                 (call-command 'close-window)
+                 (settle)
+                 (check (format nil "closing a window ~:[without~;with~] the keyboard ~
+                                     ~:*~:[leaves it alone~;passes it on~]" focused)
+                        (equal raised (when focused (list one))))))
+      (unadvise 'focus-window 'test))
     (let* ((*ended-buffers* 1) (running (running-terminals)) (last (open-terminal)))
       (end-terminal last)
       (check "only so many ended buffers are kept, the last to end"
