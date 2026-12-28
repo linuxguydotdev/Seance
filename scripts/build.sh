@@ -79,14 +79,21 @@ chmod -R u+w "$APP"
 chmod a-w "$C/Resources/src/"*.lisp
 chmod 755 "$C/MacOS/$NAME"
 
-# Bring along whatever those load from Homebrew, and point them at the copies.
-homebrew_deps() { otool -L "$1" | awk 'NR > 1 {print $1}' | grep -E '^(/opt/homebrew|/usr/local)' || true; }
+# Bring along whatever those load from Homebrew, and point them at the copies. Some name
+# a neighbor as @rpath/..., which is also what a library calls itself, so leave that out.
+homebrew_deps() {
+  otool -L "$1" | awk 'NR > 1 {print $1}' | grep -E '^(/opt/homebrew|/usr/local|@rpath)/' |
+    grep -vxF -e "$(otool -D "$1" | tail -n +2)" || true
+}
 bundle_deps() {
-  local lib base
+  local lib base from
   for lib in $(homebrew_deps "$1"); do
     base=$(basename "$lib")
     if [[ ! -f "$C/Frameworks/$base" ]]; then
-      cp -L "$lib" "$C/Frameworks/$base"
+      from=$lib
+      if [[ $lib == @rpath/* ]]; then from=$(brew --prefix)/lib/$base; fi
+      [[ -f "$from" ]] || die "$1 needs $lib, and $from isn't there"
+      cp -L "$from" "$C/Frameworks/$base"
       chmod u+w "$C/Frameworks/$base"
       install_name_tool -id "@rpath/$base" "$C/Frameworks/$base" 2>/dev/null
       bundle_deps "$C/Frameworks/$base"
