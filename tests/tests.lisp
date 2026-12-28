@@ -303,6 +303,39 @@
              always (progn (call-command command)
                            (and *help* (progn (handle-key "q" :text "q") (null *help*))))))
 
+;;; Keys that the system also has a use for
+
+(let ((*system-keys* '("s-h" "s-m")))
+  (check "a key is Seance's while it's bound, and the system's after that"
+         (and (key-in-use-p "s-h")
+              (progn (define-key *global-map* "M-h" *help-keys*)
+                     (define-key *global-map* "s-h" nil)
+                     (not (key-in-use-p "s-h")))
+              (progn (define-key *global-map* "s-h" 'test-command)
+                     (eq t (key-in-use-p "s-h")))))
+  (define-key *global-map* "s-h" nil)
+  (check "Seance says nothing about a key that the system acts on"
+         (progn (clear-message)
+                (handle-key "s-m" :modifiers '(:super))
+                (null (current-message))))
+  (check "but does about one that nobody does"
+         (progn (handle-key "s-u" :modifiers '(:super))
+                (search "isn't bound" (current-message))))
+  (check "help works after another key, and more help leaves it open"
+         (progn (handle-key "M-h" :modifiers '(:meta))
+                (handle-key "?" :text "?")
+                (and *help* (search "Press M-h," (help-page-text *help*))
+                     (not (key-in-use-p "s-h"))
+                     (progn (handle-key "M-h" :modifiers '(:meta))
+                            (handle-key "k" :text "k")
+                            (and *help* (key-in-use-p "s-h"))))))
+  (check "describing a system key says whose it is"
+         (progn (handle-key "s-h" :modifiers '(:super))
+                (search "the system" (current-message))))
+  (call-command 'close-help)
+  (define-key *global-map* "M-h" nil)
+  (define-key *global-map* "s-h" *help-keys*))
+
 ;;; Themes
 
 (flet ((show (text)

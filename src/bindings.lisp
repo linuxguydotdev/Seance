@@ -114,24 +114,22 @@
 
 ;;; Help, on the letters Emacs has after C-h
 
-(define-prefix *global-map* "s-h" "Help")
-(define-keys *global-map*
-  "s-h o" 'describe-symbol
-  "s-h f" 'describe-function
-  "s-h v" 'describe-variable
-  "s-h x" 'describe-command
-  "s-h k" 'describe-key
-  "s-h c" 'describe-key-briefly
-  "s-h b" 'describe-bindings
-  "s-h a" 'search-help
-  "s-h e" 'view-messages
-  "s-h ?" 'help-for-help
-  "s-h s-h" 'help-for-help)
+(setf (keymap-description *help-keys*) "Help")
+(define-keys *help-keys*
+  "o" 'describe-symbol
+  "f" 'describe-function
+  "v" 'describe-variable
+  "x" 'describe-command
+  "k" 'describe-key
+  "c" 'describe-key-briefly
+  "b" 'describe-bindings
+  "a" 'search-help
+  "e" 'view-messages
+  "?" 'help-for-help
+  "s-h" 'help-for-help)
 
-;; The same keys after the leader key, and while help is open, where asking for more
-;; help leaves the page in view.
-(define-key *leader-map* "h" (lookup-key *global-map* "s-h"))
-(define-key *help-map* "s-h" (lookup-key *global-map* "s-h"))
+(define-key *global-map* "s-h" *help-keys*)
+(define-key *leader-map* "h" *help-keys*)
 
 ;;; While help is open
 

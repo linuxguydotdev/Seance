@@ -86,6 +86,17 @@ and any text that still comes for it doesn't count.")
 (define-window-variable *pending-keys* "" "Those keys, as text.")
 (define-window-variable *read-key-function* nil "If set, it gets the next key sequence instead of running it.")
 
+(defvar *system-keys* '()
+  "Keys such as s-h that the system acts on while Seance has no use for them.")
+
+(defun key-in-use-p (key)
+  "T if KEY does something in the current window now, so the system should leave it alone."
+  (and (or *read-key-function*          ; it's about to be described
+           (lookup-key *global-map* key)
+           (and *help* (lookup-key *help-map* key))
+           (and *pending-keymap* (lookup-key *pending-keymap* key)))
+       t))
+
 (defun handle-key (key &key code modifiers (action :press) text)
   "Every key goes through here. KEY is its Emacs spelling. TEXT is what it types."
   (setf *last-activity* (now))
@@ -104,9 +115,11 @@ and any text that still comes for it doesn't count.")
                (funcall (shiftf *read-key-function* nil) keys binding))
               (binding
                ;; Don't let a command act on a terminal that help is covering.
-               (unless (or (member binding *help-commands*) (where-is binding *help-map*))
+               (unless (or (member binding *help-commands*) (where-is binding *help-map*)
+                           (where-is binding *help-keys*))
                  (setf *help* nil))
                (let ((*this-key* keys)) (call-command binding)))
+              ((and (null pending) (member key *system-keys* :test #'string=))) ; it has acted
               ((or pending (member :super modifiers))
                (message "~A isn't bound to anything" keys))
               (*help* (message "Close help with q to type in the terminal"))

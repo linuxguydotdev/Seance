@@ -22,7 +22,7 @@
          (progn
            (with-lock
              (open-window)
-             #+darwin (reporting-errors ("Menu") (free-menu-keys) (open-window-from-dock))
+             #+darwin (reporting-errors ("Menu") (find-menu-keys) (open-window-from-dock))
              (run-hook *startup-hook*))
            (loop until *quit*
                  do (frame)))
@@ -40,6 +40,7 @@
   (with-lock
     (reporting-errors ("Input") (follow-option-setting) (read-events))
     (do-frame-loop-work)
+    #+darwin (reporting-errors ("Menu") (follow-key-bindings))
     (draw-windows))
   (wait-for-next-frame))                ; without the lock, so others get a turn
 

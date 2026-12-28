@@ -192,9 +192,13 @@ WITH-PREFIXES also lists the keys that others follow, as (keys . keymap)."
   "Keys while help is open. Any other bound key works as usual, and closes help first
 unless its command is in *HELP-COMMANDS*.")
 
+(defvar *help-keys* (make-keymap)
+  "The keys for getting help, which follow Cmd-H. To have them after another key as well:
+(define-key *global-map* \"M-h\" *help-keys*).")
+
 (defvar *help-commands*
   '(eval-expression find-function bigger-text smaller-text next-theme screenshot)
-  "Commands that leave help open, besides those in *HELP-MAP*.")
+  "Commands that leave help open, besides those in *HELP-MAP* and *HELP-KEYS*.")
 
 (defun show-help (text &optional symbol)
   "Show TEXT until it's closed. SYMBOL is what it's about, if it's about one."
@@ -244,8 +248,8 @@ unless its command is in *HELP-COMMANDS*.")
 (defun help-mode-line ()
   "The text of the bottom bar while help is open."
   (let ((below (- (length (help-lines)) (help-page-scroll *help*) (help-rows))))
-    (format nil "Help~@[  ~D more line~:P~]   q close~:[~;  s source~]  Cmd-H ? more help"
-            (when (plusp below) below) (help-page-symbol *help*))))
+    (format nil "Help~@[  ~D more line~:P~]   q close~:[~;  s source~]~@[  ~A more help~]"
+            (when (plusp below) below) (help-page-symbol *help*) (where-is 'help-for-help))))
 
 (defun scroll-help (lines)
   "Move LINES down in the open help. Negative goes up."
@@ -379,8 +383,11 @@ unless its command is in *HELP-COMMANDS*.")
         (lambda (keys binding)
           (if binding
               (funcall function keys binding)
-              (message "~A isn't bound, so it ~:[goes to the shell~;does nothing~]"
-                       keys (search "s-" keys))))))
+              (message "~A isn't bound, so it ~A" keys
+                       (cond ((member keys *system-keys* :test #'string=)
+                              "does what the system uses it for")
+                             ((search "s-" keys) "does nothing")
+                             (t "goes to the shell")))))))
 
 (defcommand view-messages ()
   "Read earlier messages and errors, newest first."
@@ -391,9 +398,11 @@ unless its command is in *HELP-COMMANDS*.")
   (flet ((lines (keymap)
            (mapcar (lambda (binding) (indent (binding-line binding)))
                    (keymap-bindings keymap))))
-    (let ((prefix (lookup-key *global-map* "s-h")))
-      (show-help
-       (format nil "Getting help~2%  Press Cmd-H (written s-h), then one of these.~2%~
-                    ~{~A~^~%~}~3%While help is open~2%~{~A~^~%~}"
-               (when (hash-table-p prefix) (lines prefix))
-               (remove-if (lambda (line) (search " s-h " line)) (lines *help-map*)))))))
+    (show-help
+     (format nil "Getting help~2%  ~@[Press ~A, then one of these.~2%~]~{~A~^~%~}~3%~
+                  While help is open~2%~{~A~^~%~}"
+             (help-prefix) (lines *help-keys*) (lines *help-map*)))))
+
+(defun help-prefix ()
+  "The key that *HELP-KEYS* follow, or NIL if there's none."
+  (where-is *help-keys*))
