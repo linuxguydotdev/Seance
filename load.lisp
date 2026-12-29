@@ -1,5 +1,12 @@
 ;;;; load.lisp — build libghostty-vt if it's missing, then load Seance without
-;;;; starting it. Used by run.lisp and by scripts/build.sh.
+;;;; starting it. Used by run.lisp, scripts/test.sh and the scripts that build the app.
+
+;;; Usually ~/.sbclrc has loaded Quicklisp, but the build scripts leave that file out.
+(unless (find-package :ql)
+  (let ((setup (merge-pathnames "quicklisp/setup.lisp" (user-homedir-pathname))))
+    (unless (probe-file setup)
+      (error "Seance needs Quicklisp, and ~A isn't there." setup))
+    (load setup)))
 
 (let* ((here (uiop:pathname-directory-pathname *load-truename*))
        (binding (merge-pathnames "vendor/cl-libghostty/" here)))

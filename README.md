@@ -275,6 +275,7 @@ two, Cmd-Y works, and `hello` is in the Option-X list.
 **From Emacs.** With the terminal running, `M-x sly-connect`, host `127.0.0.1`,
 port `4005`. If something else has that port, Seance takes the next one and says so in
 the bottom bar when it starts. It uses `start-slynk` from your `~/.sbclrc`.
+The app has no server of its own, so without that function there is none.
 Open `src/draw.lisp`, find `draw-cursor`, and make the cursor a thin bar by changing its first `*cell-width*` to `2`:
 
 ```lisp

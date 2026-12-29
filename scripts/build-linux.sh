@@ -24,7 +24,9 @@ rm -rf "$folder"
 mkdir -p "$folder"
 
 # The extra modules are ones Sly asks for, which SBCL can't find from here later.
-sbcl --noinform --non-interactive --load load.lisp \
+# Without --no-userinit and --no-sysinit, this computer's ~/.sbclrc would become part of the
+# app, for everyone who runs it. The app loads the one of whoever runs it when it starts.
+sbcl --noinform --non-interactive --no-userinit --no-sysinit --load load.lisp \
   --eval '(mapc (function require) (list :sb-cltl2 :sb-introspect :sb-posix :sb-bsd-sockets :sb-sprof))' \
   --eval "(seance::save-app \"$folder/seance\")" >build/lisp.log 2>&1 ||
   { tail -40 build/lisp.log >&2; echo "Lisp couldn't save the app" >&2; exit 1; }

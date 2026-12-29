@@ -65,7 +65,9 @@ file -b "$SBCL" | grep -q Mach-O || die "$SBCL isn't SBCL's runtime"
 # compiled. The runtime looks for the core in ../lib/sbcl. (A core glued to the
 # runtime would be one file, but codesign can't sign that.)
 # The extra modules are ones Sly asks for, which the app has no SBCL_HOME to load from.
-sbcl --noinform --non-interactive --load load.lisp \
+# Without --no-userinit and --no-sysinit, this computer's ~/.sbclrc would become part of the
+# app, for everyone who runs it. The app loads the one of whoever runs it when it starts.
+sbcl --noinform --non-interactive --no-userinit --no-sysinit --load load.lisp \
   --eval '(mapc (function require) (list :sb-cltl2 :sb-introspect :sb-posix :sb-bsd-sockets :sb-sprof))' \
   --eval "(seance::save-app \"$C/lib/sbcl/sbcl.core\")" >"$WORK/lisp.log" 2>&1 ||
   { tail -40 "$WORK/lisp.log" >&2; die "Lisp couldn't save the app"; }
