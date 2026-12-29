@@ -1,5 +1,5 @@
 (defsystem "seance"
-  :version "0.1.0"
+  :version "0.2.0"
   :description "Seance, a terminal emulator you extend from the inside, on libghostty-vt."
   :depends-on ("cffi" "cl-libghostty" "sb-posix" "sb-introspect" "sb-bsd-sockets")
   :serial t
