@@ -1176,7 +1176,7 @@
                               (probe-file (merge-pathnames ".seance-update/mark" folder)))))
            (finish-update)
            (check "then it takes the app's place, under the app's own name"
-                  (search "/download/v0.2.0-20270101.000000/Seance.zip" (which)))
+                  (search "/download/v0.2.0/Seance.zip" (which)))
            (check "and leaves nothing behind"
                   (and (null *update*)
                        (not (probe-file (merge-pathnames ".seance-update/" folder)))))

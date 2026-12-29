@@ -41,9 +41,9 @@ and bundle identifier are at the top of the script, and the icon is in `assets/`
 
 ## Updates
 
-Every change to `main` is built by GitHub and published as a
-[release](https://github.com/linuxguydotdev/Seance/releases). To get the latest one on a Mac,
-run `update-seance` from Option-X, or press `M-SPC q u`. Seance never looks for updates by itself.
+New versions are [releases at GitHub](https://github.com/linuxguydotdev/Seance/releases). To
+get the latest one on a Mac, run `update-seance` from Option-X, or press `M-SPC q u`. Seance
+never looks for updates by itself.
 
 If there's a newer one, it's downloaded while you carry on, and takes the app's place when you
 quit. `restart-seance`, or `M-SPC q r`, does that at once and opens Seance again. An update has
@@ -51,15 +51,18 @@ to be signed by the same team as the app you have, so one that you built with `-
 and your own Developer ID can be updated too.
 
 Which one is newer goes by the time of the commit it was built from, so it doesn't matter
-whether you or GitHub built the app you have. It doesn't need a new version number.
+who built the app you have.
+
+### Cutting a release
+
+Raise `:version` in `seance.asd` and push that to `main`. GitHub then builds that commit, signs
+and notarizes it, and publishes it. Other commits aren't built. `.github/workflows/app.yml`
+does this, and says which secrets it needs.
 
 If GitHub has no Mac free, `scripts/publish.sh` builds what's on `main` on your own Mac and
 publishes that. It needs `gh`, and `SEANCE_NOTARY_PROFILE` as above. When GitHub gets around to
-the same commit, its build replaces yours in the release. Macs that already have yours don't
+the same version, its build replaces yours in the release. Macs that already have yours don't
 download it again, since it's the same Seance.
-
-`.github/workflows/app.yml` does the building, and says which secrets it needs. For a pull
-request it only runs the tests and makes a build that isn't signed.
 
 ## Linux
 

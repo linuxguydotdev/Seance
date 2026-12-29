@@ -1,6 +1,6 @@
 # GitHub sometimes has no Mac free, and then gives up on a build after 15 minutes without
 # starting it. This starts it again, up to 20 times. A build that did start and failed is
-# left alone, and so is one that was canceled because there's a newer commit.
+# left alone, and so is one that was canceled because there's a newer version.
 name: Retry
 
 on:
@@ -32,8 +32,11 @@ jobs:
             '[.jobs[] | select(.conclusion != "skipped" and .conclusion != "success")]
              | all((.steps | length) == 0)')
           echo "Never started: $never_started"
-          newest=$(gh api "$REPOSITORY/commits/main" --jq .sha)
-          if [ "$never_started" = true ] && [ "$COMMIT" = "$newest" ]; then
+          version() {
+            gh api "$REPOSITORY/contents/seance.asd?ref=$1" \
+               -H "Accept: application/vnd.github.raw" | sed -n 's/^ *:version "\(.*\)"$/\1/p'
+          }
+          if [ "$never_started" = true ] && [ "$(version "$COMMIT")" = "$(version main)" ]; then
             # With a startup failure there are no jobs yet.
             if [ "$CONCLUSION" = failure ]; then what=rerun-failed-jobs; else what=rerun; fi
             gh api -X POST "$RUN/$what"

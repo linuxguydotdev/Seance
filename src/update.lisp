@@ -1,5 +1,5 @@
-;;;; update.lisp — getting a newer Seance, when you ask for it. GitHub builds the app from
-;;;; every change to main (.github/workflows/app.yml) and publishes it as a release.
+;;;; update.lisp — getting a newer Seance, when you ask for it. New versions are published as
+;;;; releases at GitHub (.github/workflows/app.yml and scripts/publish.sh).
 ;;;; UPDATE-SEANCE downloads the latest one, and it takes this one's place when you quit.
 ;;;; Nothing here runs by itself. What depends on the system is in mac.lisp and linux.lisp.
 
@@ -45,8 +45,8 @@ later one is a newer Seance. scripts/build.sh sets it.")
   "The version and the build of the newest release."
   (parse-release (download (format nil "~A/latest/download/latest.txt" *releases*))))
 
-(defun release-address (version build)
-  (format nil "~A/download/v~A-~A/Seance.zip" *releases* version build))
+(defun release-address (version)
+  (format nil "~A/download/v~A/Seance.zip" *releases* version))
 
 (defun newer-build-p (build)
   (or (null *build*) (and (string> build *build*) t)))
@@ -60,24 +60,24 @@ later one is a newer Seance. scripts/build.sh sets it.")
   (multiple-value-bind (version build) (latest-release)
     (cond ((not (newer-build-p build))
            (format nil "You have the latest Seance, ~A build ~A" version *build*))
-          ((equal build *update*) (update-ready-text))
+          ((equal build *update*) (update-ready-text version))
           (t
            (let* ((folder (update-folder))
                   (archive (merge-pathnames "Seance.zip" folder)))
              (with-lock
                (setf *update* nil)      ; its files are about to go
-               (message "Downloading Seance ~A build ~A" version build))
+               (message "Downloading Seance ~A" version))
              (run-tool "/bin/rm" "-rf" (namestring folder))
              (ensure-directories-exist folder)
-             (download (release-address version build) "--output" (namestring archive))
+             (download (release-address version) "--output" (namestring archive))
              (unpack-update archive folder build)
              (delete-file archive)
              (setf *update* build)
-             (update-ready-text))))))
+             (update-ready-text version))))))
 
-(defun update-ready-text ()
-  (format nil "Build ~A is ready. You get it when you quit, or now with restart-seance"
-          *update*))
+(defun update-ready-text (version)
+  (format nil "Seance ~A is ready. You get it when you quit, or now with restart-seance"
+          version))
 
 (defcommand update-seance ()
   "Download the latest Seance, if there's a newer one. You get it when you quit."

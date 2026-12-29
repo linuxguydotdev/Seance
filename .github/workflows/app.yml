@@ -1,9 +1,9 @@
-# Build Seance.app on a Mac at GitHub.
+# Build a new version of Seance.app on a Mac at GitHub, and publish it as a release, which is
+# where UPDATE-SEANCE (src/update.lisp) looks. Only a push to main that changes the :version in
+# seance.asd does that. Other commits aren't built, since Macs are scarce at GitHub.
 #
-# A pull request gets the tests and a build that isn't signed, to see that it works.
-# A push to main also gets signed, notarized and published as a release, which is where
-# UPDATE-SEANCE (src/update.lisp) looks. If scripts/publish.sh already published the commit
-# from someone's own Mac, this build replaces that one.
+# If scripts/publish.sh already published the version from someone's own Mac, this build
+# replaces that one.
 #
 # The secrets are in the environment "release", which only main can use:
 #   SIGNING_CERTIFICATE           the Developer ID Application certificate and its key, a
@@ -14,35 +14,42 @@
 name: App
 
 on:
-  pull_request:
   push:
     branches: [main]
-    paths-ignore: ["*.md"]
+    paths: [seance.asd]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer commit stops the build of an older one, so the last release is always the newest.
-concurrency:
-  group: app-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  check:
-    if: github.ref != 'refs/heads/main'
-    runs-on: macos-26
-    timeout-minutes: 30
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      new: ${{ steps.compare.outputs.new }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: scripts/set-up-github-mac.sh
-      - run: scripts/test.sh
-      - run: scripts/build.sh --no-notarize
+      - id: compare
         env:
-          SEANCE_SIGN_IDENTITY: "-"
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          version() {
+            gh api "repos/$GITHUB_REPOSITORY/contents/seance.asd?ref=$1" \
+               -H "Accept: application/vnd.github.raw" | sed -n 's/^ *:version "\(.*\)"$/\1/p'
+          }
+          now=$(version "$GITHUB_SHA")
+          before=
+          if [ "$GITHUB_EVENT_NAME" = push ]; then before=$(version "$BEFORE" || true); fi
+          echo "Version $now, before that ${before:-unknown}"
+          if [ "$now" != "$before" ]; then echo "new=true" >>"$GITHUB_OUTPUT"; fi
 
   release:
-    if: github.ref == 'refs/heads/main'
+    needs: version
+    if: needs.version.outputs.new == 'true' && github.ref == 'refs/heads/main'
+    concurrency: # a newer version stops the build of an older one
+      group: release
+      cancel-in-progress: true
     runs-on: macos-26
     environment: release
     timeout-minutes: 60
