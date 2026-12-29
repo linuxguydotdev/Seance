@@ -22,9 +22,10 @@ on:
 permissions:
   contents: read
 
+# A newer commit stops the build of an older one, so the last release is always the newest.
 concurrency:
   group: app-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   check:
