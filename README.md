@@ -53,6 +53,11 @@ and your own Developer ID can be updated too.
 Which one is newer goes by the time of the commit it was built from, so it doesn't matter
 whether you or GitHub built the app you have. It doesn't need a new version number.
 
+If GitHub has no Mac free, `scripts/publish.sh` builds what's on `main` on your own Mac and
+publishes that. It needs `gh`, and `SEANCE_NOTARY_PROFILE` as above. When GitHub gets around to
+the same commit, its build replaces yours in the release. Macs that already have yours don't
+download it again, since it's the same Seance.
+
 `.github/workflows/app.yml` does the building, and says which secrets it needs. For a pull
 request it only runs the tests and makes a build that isn't signed.
 
@@ -560,7 +565,7 @@ on the ones above it.
 |---|---|
 | `init.lisp` | The configuration new users start with |
 | `seance`, `run.lisp`, `load.lisp` | Starting from source |
-| `scripts/build.sh`, `scripts/build-linux.sh`, `scripts/test.sh` | Building the app on a Mac and on Linux, running the tests |
+| `scripts/build.sh`, `scripts/build-linux.sh`, `scripts/publish.sh`, `scripts/test.sh` | Building the app on a Mac and on Linux, publishing it from your own Mac, running the tests |
 | `.github/workflows/app.yml`, `scripts/set-up-github-mac.sh` | Building and publishing the app at GitHub |
 | `.github/workflows/retry.yml` | Trying again when GitHub had no Mac free |
 | `tests/tests.lisp` | Checks that don't need a window |

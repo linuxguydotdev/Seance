@@ -16,12 +16,13 @@ permissions:
 jobs:
   retry:
     if: >-
-      github.event.workflow_run.conclusion == 'failure' &&
+      contains(fromJSON('["failure", "startup_failure"]'), github.event.workflow_run.conclusion) &&
       github.event.workflow_run.run_attempt < 20
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
       GH_TOKEN: ${{ github.token }}
+      CONCLUSION: ${{ github.event.workflow_run.conclusion }}
       COMMIT: ${{ github.event.workflow_run.head_sha }}
       REPOSITORY: repos/${{ github.repository }}
       RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
@@ -29,9 +30,11 @@ jobs:
       - run: |
           never_started=$(gh api "$RUN/jobs" --jq \
             '[.jobs[] | select(.conclusion != "skipped" and .conclusion != "success")]
-             | length > 0 and all((.steps | length) == 0)')
+             | all((.steps | length) == 0)')
           echo "Never started: $never_started"
           newest=$(gh api "$REPOSITORY/commits/main" --jq .sha)
           if [ "$never_started" = true ] && [ "$COMMIT" = "$newest" ]; then
-            gh api -X POST "$RUN/rerun-failed-jobs"
+            # With a startup failure there are no jobs yet.
+            if [ "$CONCLUSION" = failure ]; then what=rerun-failed-jobs; else what=rerun; fi
+            gh api -X POST "$RUN/$what"
           fi

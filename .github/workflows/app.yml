@@ -2,7 +2,8 @@
 #
 # A pull request gets the tests and a build that isn't signed, to see that it works.
 # A push to main also gets signed, notarized and published as a release, which is where
-# UPDATE-SEANCE (src/update.lisp) looks. A commit that's already published is left alone.
+# UPDATE-SEANCE (src/update.lisp) looks. If scripts/publish.sh already published the commit
+# from someone's own Mac, this build replaces that one.
 #
 # The secrets are in the environment "release", which only main can use:
 #   SIGNING_CERTIFICATE           the Developer ID Application certificate and its key, a
@@ -87,22 +88,9 @@ jobs:
           SEANCE_NOTARY_KEY: ${{ runner.temp }}/notary.p8
           SEANCE_NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           SEANCE_NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
-      - name: Publish
+      - run: scripts/publish.sh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          read -r version build <build/latest.txt
-          tag=v$version-$build
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "$tag is already published"
-            exit 0
-          fi
-          before=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
-          git log -50 --no-merges --format='- %s' "${before:+$before..}HEAD" >build/changes.md
-          mv "build/Seance-$version.zip" build/Seance.zip
-          gh release create "$tag" build/Seance.zip build/latest.txt --latest \
-             --target "$GITHUB_SHA" --title "Seance $version, build $build" \
-             --notes-file build/changes.md
       - name: Forget the certificate and the key
         if: always()
         run: |
