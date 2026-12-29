@@ -27,6 +27,9 @@
   (load-lisp-init)
   (start)
   #+linux (stop-listening-for-windows)
+  (handler-case (finish-update)
+    (error (condition) (format *error-output* "Update: ~A~%" condition)))
+  (when *restart* (open-again-after-exit))
   (sb-ext:exit :code 0 :abort t))
 
 (defun load-lisp-init ()

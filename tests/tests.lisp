@@ -1126,6 +1126,73 @@
                     (and (= 4 (matching-line 2 old new)) (= 1 (matching-line 1 old new))))))
       (uiop:delete-directory-tree folder :validate t :if-does-not-exist :ignore))))
 
+;;; Updating the app
+
+(check "a release says which build it is"
+       (equal '("0.1.0" "20261229.113541")
+              (multiple-value-list (parse-release "0.1.0 20261229.113541"))))
+(check "and what isn't one is refused"
+       (notany (lambda (text) (ignore-errors (parse-release text)))
+               '("" "0.1.0" "0.1.0 ../../else" "<html> not found")))
+(let ((*build* "20261229.113541"))
+  (check "only a later build is newer"
+         (and (newer-build-p "20261229.113542") (newer-build-p "20270101.000000")
+              (not (newer-build-p "20261229.113541")) (not (newer-build-p "20261228.235959")))))
+(check "a tool that fails says why"
+       (search "sh failed: no luck"
+               (handler-case (run-tool "/bin/sh" "-c" "echo no luck >&2; exit 1")
+                 (error (condition) (princ-to-string condition)))))
+(check "a Seance that runs from source isn't updated"
+       (search "from source" (progn (update-seance) (first *messages*))))
+
+(let* ((folder (uiop:ensure-directory-pathname
+                (format nil "/tmp/seance-update-test-~D" (sb-posix:getpid))))
+       (app (merge-pathnames "Mine.app/" folder))
+       (latest "0.2.0 20270101.000000")
+       (*build* "20261229.113541") (*update* nil))
+  (flet ((put (file text)
+           (ensure-directories-exist file)
+           (with-open-file (out file :direction :output) (write-string text out)))
+         (which () (uiop:read-file-line (merge-pathnames "which" app))))
+    (unwind-protect
+         (progn
+           (put (merge-pathnames "which" app) "old")
+           (advise 'app-folder 'test (lambda (original) (declare (ignore original)) app))
+           (advise 'download 'test
+                   (lambda (original address &optional option file)
+                     (declare (ignore original option))
+                     (cond (file (put file address)) (t latest))))
+           (advise 'unpack-update 'test
+                   (lambda (original archive folder build)
+                     (declare (ignore original build))
+                     (put (merge-pathnames "Seance.app/which" folder)
+                          (uiop:read-file-line archive))))
+           (check "an update is downloaded, and this app is left alone until it quits"
+                  (and (search "ready" (fetch-update)) (equal *update* "20270101.000000")
+                       (equal "old" (which))))
+           (check "asking again doesn't download it again"
+                  (progn (put (merge-pathnames ".seance-update/mark" folder) "")
+                         (and (search "ready" (fetch-update))
+                              (probe-file (merge-pathnames ".seance-update/mark" folder)))))
+           (finish-update)
+           (check "then it takes the app's place, under the app's own name"
+                  (search "/download/v0.2.0-20270101.000000/Seance.zip" (which)))
+           (check "and leaves nothing behind"
+                  (and (null *update*)
+                       (not (probe-file (merge-pathnames ".seance-update/" folder)))))
+           (let ((*update* "20270101.000000"))
+             (check "an update that went missing leaves the app where it was"
+                    (progn (ensure-directories-exist
+                            (merge-pathnames ".seance-update/" folder))
+                           (null (ignore-errors (finish-update) t))
+                           (which))))
+           (let ((*build* "20270101.000000"))
+             (check "the latest build says so" (search "You have the latest" (fetch-update)))))
+      (unadvise 'app-folder 'test)
+      (unadvise 'download 'test)
+      (unadvise 'unpack-update 'test)
+      (uiop:delete-directory-tree folder :validate t :if-does-not-exist :ignore))))
+
 (setf *quit* nil)
 (quit-on-signal)
 (sb-posix:kill (sb-posix:getpid) sb-posix:sigterm)

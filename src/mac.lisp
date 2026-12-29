@@ -1,5 +1,6 @@
 ;;;; mac.lisp — what only macOS has: asking about programs, opening things, calling
-;;;; Objective-C, the menu bar and the Dock. linux.lisp has the first of these for Linux.
+;;;; Objective-C, the menu bar, the Dock and updating the app. linux.lisp has the first of
+;;;; these for Linux.
 
 (in-package :seance)
 
@@ -110,3 +111,36 @@ presses, and give back the others. The items stay: Hide Seance always works from
                "sel_registerName" :string "applicationShouldHandleReopen:hasVisibleWindows:"
                :pointer)
      :pointer (cffi:callback dock-icon-clicked) :string "B@:@B" sdl:bool)))
+
+;;; ---------------------------------------------------------------------------
+;;; Updating the app, for update.lisp
+
+(defun app-folder ()
+  "Seance.app itself, wherever it is and whatever it's called."
+  (uiop:pathname-parent-directory-pathname  ; from Contents/Resources
+   (uiop:pathname-parent-directory-pathname *seance-directory*)))
+
+(defun update-problem ()
+  "Why this Seance can't be updated, or NIL if it can."
+  (cond ((not *in-app*) "This Seance runs from source, so update it with git pull")
+        ;; macOS runs an app that was only downloaded from a hidden copy that can't change.
+        ((search "/AppTranslocation/" (namestring *seance-directory*))
+         "Move Seance to the Applications folder and open it from there to update it")))
+
+(defun unpack-update (archive folder build)
+  "Unpack ARCHIVE in FOLDER, and check that it's BUILD and from whoever signed this app."
+  (run-tool "/usr/bin/ditto" "-x" "-k" (namestring archive) (namestring folder))
+  (let* ((app (format nil "~ASeance.app" (namestring folder)))
+         ;; What macOS itself uses to tell whether two apps are the same one: "designated =>"
+         ;; and then the bundle identifier and the team that signed it.
+         (signature (run-tool "/usr/bin/codesign" "-d" "-r-" (folder-name (app-folder))))
+         (start (search "=> " signature)))
+    (unless start (error "This Seance isn't signed, so it can't tell if the new one is real"))
+    (run-tool "/usr/bin/codesign" "--verify" "--deep" "--strict"
+              "-R" (format nil "=~A" (subseq signature (+ start 3))) app)
+    (unless (equal build (run-tool "/usr/bin/plutil" "-extract" "CFBundleVersion" "raw" "-o" "-"
+                                   (format nil "~A/Contents/Info.plist" app)))
+      (error "The download isn't build ~A" build))))
+
+(defun command-to-open-seance ()
+  (list "/usr/bin/open" (folder-name (app-folder))))

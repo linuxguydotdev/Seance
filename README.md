@@ -39,6 +39,23 @@ that's what Homebrew's SBCL and SDL3 are built for.
 takes seconds instead of minutes. The version number is in `seance.asd`, the name
 and bundle identifier are at the top of the script, and the icon is in `assets/`.
 
+## Updates
+
+Every change to `main` is built by GitHub and published as a
+[release](https://github.com/linuxguydotdev/Seance/releases). To get the latest one on a Mac,
+run `update-seance` from Option-X, or press `M-SPC q u`. Seance never looks for updates by itself.
+
+If there's a newer one, it's downloaded while you carry on, and takes the app's place when you
+quit. `restart-seance`, or `M-SPC q r`, does that at once and opens Seance again. An update has
+to be signed by the same team as the app you have, so one that you built with `--no-notarize`
+and your own Developer ID can be updated too.
+
+Which one is newer goes by the time of the commit it was built from, so it doesn't matter
+whether you or GitHub built the app you have. It doesn't need a new version number.
+
+`.github/workflows/app.yml` does the building, and says which secrets it needs. For a pull
+request it only runs the tests and makes a build that isn't signed.
+
 ## Linux
 
 It runs on Wayland and X11, on x86-64 and ARM. Install SBCL, SDL3, SDL3_ttf, fontconfig, a
@@ -120,6 +137,7 @@ Emacs. Press it, let go, and then type one of these:
 | H and a letter | Help, as after Option-H |
 | : and ; | Run a command by name, evaluate Lisp |
 | Q then Q | Close Seance |
+| Q then U, R | Get the latest Seance, and restart into it |
 
 If another app has Option-Space, as GNOME and KDE do with Alt-Space, choose another key in `init.lisp`, and add your own:
 
@@ -530,9 +548,10 @@ on the ones above it.
 | `events.lisp` | What SDL says happened, passed on to `keys.lisp` and `mouse.lisp` |
 | `windows.lisp` | Opening, closing and going between windows, and the settings for that |
 | `develop.lisp` | Commands for changing Seance: Option-:, find source, load init, restore, plugins, the Sly server |
+| `update.lisp` | `update-seance` and `restart-seance`: getting a newer build of the app |
 | `help.lisp` | Option-H: looking up what's defined, and `show-help`, which puts it on screen |
 | `bindings.lisp` | The default keys, all in one place |
-| `mac.lisp` | What only macOS has: asking about programs, calling Objective-C, sharing keys with the menu bar, and the Dock icon |
+| `mac.lisp` | What only macOS has: asking about programs, calling Objective-C, sharing keys with the menu bar, the Dock icon, and unpacking and checking an update |
 | `linux.lisp` | What only Linux has: the same about programs, and opening a window when you start it again |
 | `main.lisp` | `start`, and the frame loop: input, the shells, and drawing every window |
 | `app.lisp` | Starting as an app, on either |
@@ -542,6 +561,7 @@ on the ones above it.
 | `init.lisp` | The configuration new users start with |
 | `seance`, `run.lisp`, `load.lisp` | Starting from source |
 | `scripts/build.sh`, `scripts/build-linux.sh`, `scripts/test.sh` | Building the app on a Mac and on Linux, running the tests |
+| `.github/workflows/app.yml`, `scripts/set-up-github-mac.sh` | Building and publishing the app at GitHub |
 | `tests/tests.lisp` | Checks that don't need a window |
 | `assets/icon.svg`, `assets/icon-small.svg` | The app's icon, and a bolder drawing of it for 32 pixels and below |
 | `vendor/cl-libghostty` | The binding, unmodified, pinned at commit 39c4b33. It builds libghostty-vt 1.0.2. |

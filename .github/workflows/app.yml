@@ -1,0 +1,109 @@
+# Build Seance.app on a Mac at GitHub.
+#
+# A pull request gets the tests and a build that isn't signed, to see that it works.
+# A push to main also gets signed, notarized and published as a release, which is where
+# UPDATE-SEANCE (src/update.lisp) looks. A commit that's already published is left alone.
+#
+# The secrets are in the environment "release", which only main can use:
+#   SIGNING_CERTIFICATE           the Developer ID Application certificate and its key, a
+#                                 .p12 file in base64
+#   SIGNING_CERTIFICATE_PASSWORD  the password of that file
+#   NOTARY_KEY                    an App Store Connect API key, the text of the .p8 file
+#   NOTARY_KEY_ID, NOTARY_ISSUER_ID   what App Store Connect shows with the key
+name: App
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore: ["*.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    if: github.ref != 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/set-up-github-mac.sh
+      - run: scripts/test.sh
+      - run: scripts/build.sh --no-notarize
+        env:
+          SEANCE_SIGN_IDENTITY: "-"
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    environment: release
+    timeout-minutes: 60
+    permissions:
+      contents: write # to publish the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # for the list of changes
+      - run: scripts/set-up-github-mac.sh
+      - run: scripts/test.sh
+      - name: Get the certificate and the notary key
+        env:
+          SIGNING_CERTIFICATE: ${{ secrets.SIGNING_CERTIFICATE }}
+          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          for name in SIGNING_CERTIFICATE SIGNING_CERTIFICATE_PASSWORD \
+                      NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER_ID; do
+            [[ -n "${!name}" ]] || { echo "::error::The secret $name is missing"; exit 1; }
+          done
+          cd "$RUNNER_TEMP"
+          printf '%s' "$SIGNING_CERTIFICATE" | base64 -d >certificate.p12
+          printf '%s\n' "$NOTARY_KEY" >notary.p8
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -t 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import certificate.p12 -k "$keychain" -P "$SIGNING_CERTIFICATE_PASSWORD" \
+                   -T /usr/bin/codesign
+          rm certificate.p12
+          # A signature needs Apple's certificate in between too.
+          curl -fsSLO https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          security import DeveloperIDG2CA.cer -k "$keychain" || true # it may be there already
+          # Without this, macOS would ask in a window whether codesign may use the key.
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+      - run: scripts/build.sh
+        env:
+          SEANCE_NOTARY_KEY: ${{ runner.temp }}/notary.p8
+          SEANCE_NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          SEANCE_NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r version build <build/latest.txt
+          tag=v$version-$build
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag is already published"
+            exit 0
+          fi
+          before=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+          git log -50 --no-merges --format='- %s' "${before:+$before..}HEAD" >build/changes.md
+          mv "build/Seance-$version.zip" build/Seance.zip
+          gh release create "$tag" build/Seance.zip build/latest.txt --latest \
+             --target "$GITHUB_SHA" --title "Seance $version, build $build" \
+             --notes-file build/changes.md
+      - name: Forget the certificate and the key
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8"

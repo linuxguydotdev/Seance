@@ -157,6 +157,8 @@
 (define-prefix *leader-map* "q" "Quit")
 (define-keys *leader-map*
   "q f" 'close-window
+  "q r" 'restart-seance
+  "q u" 'update-seance
   "q q" 'quit)
 
 ;;; Help, on the letters Emacs has after C-h

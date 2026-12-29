@@ -1,6 +1,6 @@
 ;;;; linux.lisp — what only Linux has: asking about programs, opening things, and
 ;;;; getting a window from the Seance that's already running. mac.lisp has the same
-;;;; functions for macOS.
+;;;; functions for macOS, and it can update the app.
 
 (in-package :seance)
 
@@ -65,3 +65,21 @@
 
 (defun stop-listening-for-windows (&optional (file (window-socket-file)))
   (when file (ignore-errors (sb-posix:unlink file))))
+
+;;; ---------------------------------------------------------------------------
+;;; Updating the app, for update.lisp. GitHub only builds it for the Mac.
+
+(defun app-folder () *seance-directory*)
+
+(defun update-problem ()
+  "Why this Seance can't be updated."
+  (if *in-app*
+      "Updates are only for the Mac. Here, git pull and scripts/build-linux.sh --install"
+      "This Seance runs from source, so update it with git pull"))
+
+(defun unpack-update (archive folder build)
+  (declare (ignore archive folder build))
+  (error "~A" (update-problem)))
+
+(defun command-to-open-seance ()
+  (list (namestring (truename sb-ext:*runtime-pathname*))))

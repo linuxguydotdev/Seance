@@ -6,26 +6,38 @@
 #   scripts/build.sh --install       ...then copy it to /Applications
 #
 # The results are build/Seance.app and build/Seance-VERSION.zip. The version is
-# the one in seance.asd. The app holds SBCL and every library it needs.
+# the one in seance.asd, and the build number is the time of the last commit, which
+# is how UPDATE-SEANCE knows what's newer. build/latest.txt has both.
+# The app holds SBCL and every library it needs.
 #
 # Env: SEANCE_SIGN_IDENTITY   signing identity (SHA-1 or name); default: your only
 #                             "Developer ID Application" identity
-#      SEANCE_NOTARY_PROFILE  notarytool keychain profile; needed unless --no-notarize
+#                             "-" signs without one, for this Mac only
+#      SEANCE_NOTARY_PROFILE  notarytool keychain profile; needed unless --no-notarize,
+#                             or instead of it, an App Store Connect API key:
+#      SEANCE_NOTARY_KEY, SEANCE_NOTARY_KEY_ID, SEANCE_NOTARY_ISSUER_ID
+#                             the .p8 file, and the two IDs that go with it
 # Safe to run again. Credentials stay in the keychain.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 NAME=Seance
 BUNDLE_ID=com.iknowbashfu.Seance
-PROFILE=${SEANCE_NOTARY_PROFILE:-}
+if [[ -n "${SEANCE_NOTARY_KEY:-}" ]]; then
+  NOTARY_LOGIN=(--key "$SEANCE_NOTARY_KEY" --key-id "${SEANCE_NOTARY_KEY_ID:-}"
+                --issuer "${SEANCE_NOTARY_ISSUER_ID:-}")
+else
+  NOTARY_LOGIN=(--keychain-profile "${SEANCE_NOTARY_PROFILE:-}")
+fi
 VERSION=$(sed -n 's/^ *:version "\(.*\)"$/\1/p' seance.asd)
+BUILD=$(TZ=UTC git log -1 --date=format-local:%Y%m%d.%H%M%S --format=%cd)
 
 NOTARIZE=1 INSTALL=0
 for a in "$@"; do
   case "$a" in
     --no-notarize) NOTARIZE=0 ;;
     --install) INSTALL=1 ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "unknown option: $a (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -40,7 +52,7 @@ step() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nerror: %s\n' "$*" >&2; exit 1; }
 
 [[ -n "$VERSION" ]] || die "no :version in seance.asd"
-[[ $NOTARIZE -eq 0 || -n "$PROFILE" ]] ||
+[[ $NOTARIZE -eq 0 || -n "${NOTARY_LOGIN[1]}" ]] ||
   die "set SEANCE_NOTARY_PROFILE to your notarytool keychain profile, or use --no-notarize"
 if [[ -n "${SEANCE_SIGN_IDENTITY:-}" ]]; then
   IDENTITY=$SEANCE_SIGN_IDENTITY
@@ -53,8 +65,8 @@ ${ids:-none}"
 fi
 
 # --- build --------------------------------------------------------------------
-step "Building $NAME $VERSION"
-rm -rf "$APP" "$ZIP"
+step "Building $NAME $VERSION build $BUILD"
+rm -rf "$APP" "$ZIP" build/latest.txt
 mkdir -p "$C/MacOS" "$C/Frameworks" "$C/Resources/src" "$C/lib/sbcl"
 
 SBCL=$(sbcl --noinform --non-interactive --no-userinit --no-sysinit \
@@ -69,6 +81,7 @@ file -b "$SBCL" | grep -q Mach-O || die "$SBCL isn't SBCL's runtime"
 # app, for everyone who runs it. The app loads the one of whoever runs it when it starts.
 sbcl --noinform --non-interactive --no-userinit --no-sysinit --load load.lisp \
   --eval '(mapc (function require) (list :sb-cltl2 :sb-introspect :sb-posix :sb-bsd-sockets :sb-sprof))' \
+  --eval "(setf seance::*build* \"$BUILD\")" \
   --eval "(seance::save-app \"$C/lib/sbcl/sbcl.core\")" >"$WORK/lisp.log" 2>&1 ||
   { tail -40 "$WORK/lisp.log" >&2; die "Lisp couldn't save the app"; }
 cp "$SBCL" "$C/MacOS/$NAME"
@@ -145,7 +158,7 @@ cat >"$C/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>$(date +%Y%m%d.%H%M)</string>
+  <key>CFBundleVersion</key><string>$BUILD</string>
   <key>LSMinimumSystemVersion</key><string>$MACOS</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHighResolutionCapable</key><true/>
@@ -173,12 +186,12 @@ codesign -dv --verbose=2 "$APP" 2>&1 | grep -E '^(Identifier|Authority=Developer
 if [[ $NOTARIZE -eq 1 ]]; then
   step "Notarizing (usually a few minutes)"
   ditto -c -k --keepParent "$APP" "$WORK/$NAME.zip"
-  xcrun notarytool submit "$WORK/$NAME.zip" --keychain-profile "$PROFILE" --wait \
+  xcrun notarytool submit "$WORK/$NAME.zip" "${NOTARY_LOGIN[@]}" --wait \
         --output-format json >"$WORK/notary.json" || true
   ID=$(plutil -extract id raw -o - "$WORK/notary.json" 2>/dev/null || true)
   STATUS=$(plutil -extract status raw -o - "$WORK/notary.json" 2>/dev/null || true)
   if [[ "$STATUS" != Accepted ]]; then
-    [[ -z "$ID" ]] || xcrun notarytool log "$ID" --keychain-profile "$PROFILE" >&2 || true
+    [[ -z "$ID" ]] || xcrun notarytool log "$ID" "${NOTARY_LOGIN[@]}" >&2 || true
     die "notarization: ${STATUS:-no answer} (submission ${ID:-none})"
   fi
   echo "  accepted, submission $ID"
@@ -188,6 +201,7 @@ if [[ $NOTARIZE -eq 1 ]]; then
 fi
 
 ditto -c -k --keepParent "$APP" "$ZIP"
+echo "$VERSION $BUILD" >build/latest.txt
 echo "  $APP ($(du -sh "$APP" | cut -f1 | tr -d ' ')), $ZIP ($(du -h "$ZIP" | cut -f1 | tr -d ' ')), macOS $MACOS or later"
 [[ $NOTARIZE -eq 1 ]] || echo "  Not notarized: other Macs will refuse to open it."
 

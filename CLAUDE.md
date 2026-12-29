@@ -14,6 +14,8 @@ says what each file holds ("Where things are"); keep that table true.
 - `scripts/build.sh --no-notarize` builds the app. Check it too after changing
   `paths.lisp`, `app.lisp`, `main.lisp` or how files load. Without the flag it sends
   the app to Apple.
+- GitHub builds, signs and publishes every push to `main` as a release, and `update-seance`
+  installs it on the person's computers. So `main` has to work.
 
 ## Rules
 
