@@ -562,6 +562,7 @@ on the ones above it.
 | `seance`, `run.lisp`, `load.lisp` | Starting from source |
 | `scripts/build.sh`, `scripts/build-linux.sh`, `scripts/test.sh` | Building the app on a Mac and on Linux, running the tests |
 | `.github/workflows/app.yml`, `scripts/set-up-github-mac.sh` | Building and publishing the app at GitHub |
+| `.github/workflows/retry.yml` | Trying again when GitHub had no Mac free |
 | `tests/tests.lisp` | Checks that don't need a window |
 | `assets/icon.svg`, `assets/icon-small.svg` | The app's icon, and a bolder drawing of it for 32 pixels and below |
 | `vendor/cl-libghostty` | The binding, unmodified, pinned at commit 39c4b33. It builds libghostty-vt 1.0.2. |
