@@ -16,7 +16,11 @@
 ;;; A command of your own: find the last web address on screen and open it.
 
 (defcommand open-link ()
-  "Open the last web address on the screen."
+  (:label "Open link")                  ; what the which-key plugin shows for its key
+  "Open the last web address on the screen.
+
+It takes the last word that starts with http:// or https://, and opens it in your browser.
+Help shows all of this text, and Option-X only the first line."
   (let* ((words (split-words (substitute #\Space #\Newline (screen-text))))
          (link (find-if (lambda (word)
                           (or (eql 0 (search "https://" word)) (eql 0 (search "http://" word))))
@@ -30,7 +34,10 @@
 ;;; A key that types something for you.
 
 (defcommand list-files ()
-  "Run ls -la."
+  (:label "List files")
+  "Run ls -la in the shell.
+
+It types the command as you would, so it only works at the shell's prompt."
   (send-string (format nil "ls -la~%")))
 
 (define-key *global-map* "s-j l" 'list-files)

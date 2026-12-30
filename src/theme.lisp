@@ -177,7 +177,12 @@ or are the default ones."
   (mapc #'set *theme-variables* colors))
 
 (defcommand next-theme ()
-  "Switch to the next color theme."
+  (:label "Next theme")
+  "Switch to the next color theme.
+
+It goes through *THEMES* in the order they were defined, and starts again after the last one.
+The theme is for every window, until Seance quits. To keep one, put (use-theme NAME) in
+init.lisp. SEARCH-THEMES finds one by name."
   (let* ((names (mapcar #'first *themes*))
          (next (or (second (member *theme* names)) (first names))))
     (when (use-theme next)

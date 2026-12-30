@@ -137,19 +137,57 @@ in Emacs if Sly is connected. The window freezes until you pick a restart.")
 
 (defvar *commands* '() "Names of all commands.")
 
+(defun split-command-body (body)
+  "The parts of BODY, what's in a DEFCOMMAND after its arguments, as three values: the label
+and the docstring, each NIL if it isn't there, and the list of forms that are left."
+  (let ((label nil) (docstring nil))
+    (loop for form = (first body)
+          do (cond ((and (null label) (consp form) (eq :label (first form)))
+                    (setf label (second form)))
+                   ;; A string at the end is what the command returns.
+                   ((and (null docstring) (stringp form) (rest body))
+                    (setf docstring form))
+                   (t (return (values label docstring body))))
+             (pop body))))
+
 (defmacro defcommand (name lambda-list &body body)
-  "Define NAME as a function, and list it as a command. It's called with no
-arguments from a key, so make any arguments optional."
-  (multiple-value-bind (docstring body)
-      (if (and (stringp (first body)) (rest body))
-          (values (first body) (rest body))
-          (values nil body))
+  "Define NAME as a function that's also a command, which a key can run and M-x lists.
+
+  (defcommand say-hello (&optional (name \"you\"))
+    (:label \"Say hello\")
+    \"Greet NAME in the bottom bar.
+
+NAME is who to greet, or \\\"you\\\" if it's left out, as it is from a key.\"
+    (message \"Hello, ~A\" name))
+
+The label is what which-key shows for its keys: a few words, starting with a capital and
+without a period. COMMAND-LABEL reads it. The docstring is for help. Its first line is a
+sentence that makes sense by itself, because M-x shows only that. After an empty line it
+says the rest: what the command acts on, what the arguments mean, what happens in unusual
+cases, and which functions and variables are involved. You can leave out both while you're
+trying something, and FIND-UNDOCUMENTED lists what still needs them.
+
+A key calls the command without arguments, so make them all optional. BODY runs while
+holding the lock, so a command can also be called from another thread."
+  (multiple-value-bind (label docstring body) (split-command-body body)
     `(progn
        (defun ,name ,lambda-list
          ,@(when docstring (list docstring))
          (with-lock ,@body))
+       (setf (command-label ',name) ,label)
        (pushnew ',name *commands*)
        ',name)))
+
+(defun command-label (name)
+  "The few words that which-key shows for the command NAME, or NIL if nobody wrote any.
+
+DEFCOMMAND sets it from its :LABEL. To have other words for a command that isn't yours:
+  (setf (command-label 'only-pane) \"Maximize\")
+For other words on a single key, give DEFINE-KEYS a :DESCRIPTION."
+  (get name 'command-label))
+
+(defun (setf command-label) (label name)
+  (setf (get name 'command-label) label))
 
 (defvar *this-command* nil "The command that's running.")
 (defvar *last-command* nil "The command that ran before it.")
@@ -230,37 +268,60 @@ it's longer than WIDTH."
             (loop for m across "CMSs" when (member m modifiers) collect m)
             key)))
 
-(defun define-key (keymap keys command)
+(defvar *key-labels* (make-hash-table :test 'eq :weakness :key :synchronized t)
+  "For each keymap with keys that have a label of their own, a table from key to label.")
+
+(defun define-key (keymap keys command &optional label)
   "Make KEYS run COMMAND, a symbol. It can also be a function, or a keymap for the keys that
-follow. NIL unbinds them. To give an expression to run instead, use DEFINE-KEYS."
+follow. NIL unbinds them. LABEL is what which-key shows for these keys, instead of the
+label that the command has. To give an expression to run instead, use DEFINE-KEYS."
   (loop for (key . more) on (mapcar #'canonical-key (split-words keys))
         do (cond ((and more (hash-table-p (gethash key keymap)))
                   (setf keymap (gethash key keymap)))
                  (more (setf keymap (setf (gethash key keymap) (make-keymap))))
-                 (command (setf (gethash key keymap) command))
-                 (t (remhash key keymap))))
+                 (t (if command
+                        (setf (gethash key keymap) command)
+                        (remhash key keymap))
+                    ;; Also without a LABEL, because an old one was about the old command.
+                    (set-key-label keymap key (and (not (hash-table-p command)) label))
+                    (when (and label (hash-table-p command))
+                      (setf (keymap-description command) label)))))
   command)
+
+(defun set-key-label (keymap key label)
+  "Remember LABEL for the single key KEY in KEYMAP, or forget the one it has if it's NIL."
+  (let ((labels (gethash keymap *key-labels*)))
+    (cond (label
+           (unless labels
+             (setf labels (setf (gethash keymap *key-labels*) (make-hash-table :test 'equal))))
+           (setf (gethash key labels) label))
+          (labels (remhash key labels)))))
 
 (defmacro define-keys (keymap &body keys-and-commands)
   "DEFINE-KEY for several. Each key has a command's name, or an expression to evaluate
-whenever it's pressed, which can have a description for help and which-key to show:
+whenever it's pressed. A :DESCRIPTION is what which-key and help show for it. A command
+has a label already, so it only needs one to say something else on this key:
   (define-keys *leader-map*
     \"g c\" 'git-commit
+    \"g C\" 'git-commit-all :description \"Commit everything\"
     \"g s\" (send-string (format nil \"git status~%\")) :description \"Git status\")
 What's quoted, a variable, NIL, #'NAME and (lambda () ...) are bound as they are, as
 DEFINE-KEY does it. It also takes a binding that has to be worked out first."
-  (let ((map (gensym "KEYMAP")))
+  (let ((map (gensym "KEYMAP")) (label (gensym "LABEL")))
     `(let ((,map ,keymap))
        ,@(loop while keys-and-commands
                collect (let ((keys (pop keys-and-commands)))
                          (when (or (keywordp keys) (null keys-and-commands))
                            (error "DEFINE-KEYS: ~S isn't a key with something to run" keys))
-                         `(define-key ,map ,keys
-                            ,(key-binding-form
-                              (pop keys-and-commands)
-                              (when (eq :description (first keys-and-commands))
-                                (pop keys-and-commands)
-                                (pop keys-and-commands))))))
+                         (let* ((form (pop keys-and-commands))
+                                (description (when (eq :description (first keys-and-commands))
+                                               (pop keys-and-commands)
+                                               (pop keys-and-commands))))
+                           `(let ((,label ,description))
+                              (declare (ignorable ,label))
+                              (define-key ,map ,keys
+                                ,(key-binding-form form (and description label))
+                                ,label)))))
        nil)))
 
 (defun key-binding-form (form description)
@@ -277,7 +338,7 @@ DEFINE-KEY does it. It also takes a binding that has to be worked out first."
   (etypecase binding
     (null nil)
     (hash-table (setf (keymap-description binding) description) binding)
-    (symbol (error "~A is described by its own documentation, not by :DESCRIPTION" binding))
+    (symbol binding)                    ; DEFINE-KEY remembers it for the key
     (function (make-key-action :function binding :form form :description description))))
 
 (defun lookup-key (keymap key)
@@ -290,6 +351,28 @@ DEFINE-KEY does it. It also takes a binding that has to be worked out first."
         for binding = (lookup-key keymap key) then (and (hash-table-p binding)
                                                         (lookup-key binding key))
         finally (return binding)))
+
+(defun binding-label (binding)
+  "The words somebody wrote to say what BINDING does, or NIL. BINDING is whatever a key can
+be bound to: a command's name, an expression, a function, or a keymap, which has a + in front."
+  (typecase binding
+    (null nil)
+    (symbol (command-label binding))
+    (hash-table (let ((description (keymap-description binding)))
+                  (when description (concatenate 'string "+" description))))
+    (key-action (key-action-description binding))))
+
+(defun key-label (keymap keys)
+  "The words somebody wrote to say what the sequence KEYS does in KEYMAP, or NIL. A label for
+these keys, from DEFINE-KEYS or DEFINE-KEY, comes before the one of the command."
+  (let* ((words (mapcar #'canonical-key (split-words keys)))
+         (map (if (rest words)
+                  (key-binding keymap (format nil "~{~A~^ ~}" (butlast words)))
+                  keymap)))
+    (when (hash-table-p map)
+      (let ((key (first (last words))) (labels (gethash map *key-labels*)))
+        (or (and labels (gethash key labels))
+            (binding-label (lookup-key map key)))))))
 
 (defun where-is (command &optional (keymap *global-map*) (prefix ""))
   "The first key sequence that runs COMMAND, or NIL."

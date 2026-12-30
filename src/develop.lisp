@@ -6,7 +6,15 @@
 (defvar *lisp-history* '())
 
 (defcommand eval-expression ()
-  "Evaluate Lisp inside the running terminal."
+  (:label "Evaluate Lisp")
+  "Evaluate a Lisp expression inside the running terminal.
+
+It's read in the package seance, so every function and variable of Seance is there by its plain
+name. What it returns shows in the bottom bar, and so does an error, which changes nothing
+else. Only the first expression on the line counts.
+
+*TERMINAL*, *PANE* and *WINDOW* are the ones you're in. The up arrow brings back earlier lines
+from *LISP-HISTORY*. Definitions last until Seance quits, so put the ones to keep in init.lisp."
   (ask "Lisp: "
        (lambda (text)
          (let ((*package* (find-package :seance)))
@@ -97,15 +105,51 @@ daemon, Emacs opens files without showing them anywhere, and says that went well
            (with-lock (message "~A" result)))))
      :name "editor")))
 
+(defun next-form-start (text position)
+  "Where the next form in TEXT starts, from POSITION on. That's after comments, and after
+forms that #+ or #- says are for another system. NIL if there are no more."
+  (loop
+    (let ((start (position-if-not (lambda (character)
+                                    (member character '(#\Space #\Tab #\Newline #\Return #\Page)))
+                                  text :start position)))
+      (flet ((at-p (prefix)
+               (eql start (search prefix text :start2 start
+                                              :end2 (min (length text) (+ start 2))))))
+        (cond ((null start) (return nil))
+              ((at-p ";") (setf position (or (position #\Newline text :start start)
+                                             (length text))))
+              ((at-p "#|") (setf position (+ 2 (or (search "|#" text :start2 start)
+                                                   (- (length text) 2)))))
+              ((or (at-p "#+") (at-p "#-"))
+               (multiple-value-bind (feature end)
+                   (let ((*package* (find-package :keyword)))
+                     (read-from-string text t nil :start (+ start 2)))
+                 (if (eq (at-p "#+") (and (uiop:featurep feature) start))
+                     (return start)
+                     (setf position (nth-value 1 (let ((*read-suppress* t))
+                                                   (read-from-string text t nil
+                                                                     :start end)))))))
+              (t (return start)))))))
+
+(defun source-forms (text)
+  "The top-level forms in TEXT, which is what a Lisp file says, as a list of
+(form start end). TEXT from start to end is how the form is written."
+  (let ((*package* (find-package :seance)))
+    (loop with position = 0
+          for start = (next-form-start text position)
+          while start
+          collect (multiple-value-bind (form end)
+                        (read-from-string text t nil :start start :preserve-whitespace t)
+                    (when (and (consp form) (eq 'in-package (first form)))
+                      (setf *package* (or (find-package (second form)) *package*)))
+                    (setf position end)
+                    (list form start end)))))
+
 (defun line-of-form (file index)
   "The line where top-level form number INDEX of FILE starts."
-  (with-open-file (in file)
-    (let ((*package* (find-package :seance)))
-      (loop repeat index do (read in nil))
-      (peek-char t in nil)
-      (let ((end (file-position in)))
-        (file-position in 0)
-        (1+ (loop repeat end count (eql (read-char in nil) #\Newline)))))))
+  (let* ((text (uiop:read-file-string file))
+         (start (second (nth index (source-forms text)))))
+    (1+ (count #\Newline text :end (or start 0)))))
 
 (defun definition-place (name &optional (kind :function))
   "The file where NAME is defined as a KIND, one of its HELP-KINDS, the number of the
@@ -125,6 +169,46 @@ from a file that's here."
                    (values ours
                            (first (sb-introspect:definition-source-form-path source))
                            file)))))))
+
+(defun defines-p (form name)
+  "True if FORM looks like the definition of NAME, such as (defun name ...)."
+  (and (consp form) (consp (rest form))
+       (or (eq name (second form))
+           (and (consp (second form)) (eq name (first (second form))))))) ; as in DEFSTRUCT
+
+(defun source-text (name &optional (kind :function))
+  "The Lisp code that defines NAME as a KIND, one of its HELP-KINDS, as it's written in its
+file. For what you evaluated without a file it's how Lisp remembers it, without comments.
+NIL if there's neither.
+
+What a macro or a DEFCLASS made has no code of its own, so this is the form that made it."
+  (multiple-value-bind (file index) (definition-place name kind)
+    (if file
+        ;; Another library's file, or SBCL's own, may not make sense to read from here.
+        (handler-case
+            (let* ((text (uiop:read-file-string file))
+                   (forms (handler-bind ((warning #'muffle-warning)) (source-forms text)))
+                   (form (nth (or index 0) forms)))
+              ;; The file may have changed since it was loaded, so look for the name first.
+              (unless (and form (defines-p (first form) name))
+                (setf form (or (find-if (lambda (form) (defines-p (first form) name)) forms)
+                               form)))
+              (when form (subseq text (second form) (third form))))
+          (error () nil))
+        (when (member kind '(:function :command))
+          (evaluated-source-text name)))))
+
+(defun evaluated-source-text (name)
+  "The function NAME as Lisp remembers it, for one that was evaluated and not loaded."
+  (let ((code (ignore-errors (function-lambda-expression (fdefinition name)))))
+    (when code
+      (destructuring-bind (arguments &rest body) (rest code)
+        (let ((block (first (last body))))
+          (when (and (consp block) (eq 'block (first block)))
+            (setf body (append (butlast body) (cddr block)))))
+        (let ((*package* (find-package :seance)) (*print-case* :downcase) (*print-pretty* t)
+              (*print-right-margin* 88) (*print-length* nil) (*print-level* nil))
+          (prin1-to-string `(defun ,name ,arguments ,@body)))))))
 
 (defun matching-line (line file other)
   "The line of OTHER that says the same as line number LINE of FILE, or 1."
@@ -146,12 +230,24 @@ built from if this Mac has it, and otherwise the app's own copy, which is read-o
         (message "~(~A~) wasn't defined in a file that's here" name))))
 
 (defcommand find-function ()
-  "Open the source of a command in your editor."
+  (:label "Open command's source")
+  "Choose a command, and open its source in your editor.
+
+It opens the file at the line where the command is defined. In Seance.app that's the file the
+app was built from, if it's on this computer, or else the app's own copy, which is read-only.
+
+EDIT-DEFINITION does it for any function, variable or type, and so does s in its help page.
+*EDITOR* is the program that opens files."
   (ask "Find function: " 'edit-definition
        :candidates 'matching-commands :describe 'command-line))
 
 (defcommand edit-init ()
-  "Open init.lisp in your editor."
+  (:label "Edit init.lisp")
+  "Open init.lisp, your configuration, in your editor.
+
+The file is *INIT-FILE*, in ~/.config/seance/ unless XDG_CONFIG_HOME says otherwise. *EDITOR*
+is the program that opens it, and *FALLBACK-EDITOR* the one that does if that fails. After
+saving the file, RELOAD-INIT makes your changes count."
   (edit-file *init-file*))
 
 ;;; ---------------------------------------------------------------------------
@@ -164,7 +260,14 @@ built from if this Mac has it, and otherwise the app's own copy, which is read-o
       (load file))))
 
 (defcommand reload-init ()
-  "Load init.lisp again."
+  (:label "Reload init.lisp")
+  "Load init.lisp again, and with it the plugins it uses.
+
+Seance and its shells keep running. If something in the file fails, the bottom bar says what,
+and the rest of the file isn't loaded. A plugin that fails doesn't stop the rest.
+
+It only adds and replaces. A key, hook or function that you took out of the file is still there
+until you restart, and DEFVAR doesn't change a variable that already has a value: use SETF."
   (let ((before *messages*))
     (load-quietly *init-file*)
     ;; Leave a plugin's error in view.
@@ -182,7 +285,15 @@ built from if this Mac has it, and otherwise the app's own copy, which is read-o
   "The files RESTORE-FUNCTIONS loads, from the list in seance.asd.")
 
 (defcommand restore-functions ()
-  "Undo live changes: load Seance's own functions again."
+  (:label "Restore Seance's functions")
+  "Undo live changes, by loading Seance's own functions again.
+
+This is for when you've replaced a function of Seance and want the original back. It loads the
+files in *SOURCE-FILES*. The default keys come back as well, so RELOAD-INIT afterwards for
+yours.
+
+Your shells keep running, and settings made with DEFVAR keep their values. Functions that you
+added yourself stay. Advice does too: UNADVISE takes that off."
   (dolist (name *source-files*)
     (load-quietly (source-file name)))
   (message "Seance's functions are back to how they are in src/~@[. ~A loads init.lisp again~]"
@@ -224,7 +335,15 @@ return NIL, so the rest of init.lisp still loads."
   (remove-if-not (lambda (name) (search text (string name) :test #'char-equal)) *plugins*))
 
 (defcommand reload-plugin ()
-  "Load a plugin again after editing it."
+  (:label "Reload plugin")
+  "Choose a plugin, and load it again after editing it.
+
+It loads all of the plugin's files from source, with USE-PLUGIN. The list has the plugins that
+init.lisp uses. If loading fails, the bottom bar says why, and what was defined up to there
+counts.
+
+It only adds and replaces, like RELOAD-INIT, so what you took out of the plugin is still there
+until you restart."
   (ask "Reload plugin: "
        (lambda (name)
          (when (use-plugin name) (message "Loaded ~(~A~)" name)))

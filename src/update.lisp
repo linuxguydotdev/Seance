@@ -80,7 +80,15 @@ later one is a newer Seance. scripts/build.sh sets it.")
           version))
 
 (defcommand update-seance ()
-  "Download the latest Seance, if there's a newer one. You get it when you quit."
+  (:label "Update Seance")
+  "Download the latest Seance, if there's a newer one.
+
+You get it when you quit, or right away with RESTART-SEANCE. The terminal keeps working in the
+meantime, and the bottom bar says how it goes. The download only counts if it's signed by
+whoever signed this app.
+
+It's only for the app on a Mac. For one that runs from source, or on Linux, it says what to do
+instead. *RELEASES* is where it looks. Nothing looks for updates by itself."
   (let ((problem (update-problem)))
     (cond (problem (message "~A" problem))
           (*updating* (message "Already looking for an update"))
@@ -118,8 +126,13 @@ exits: a running app shouldn't have its files changed."
       (run-tool "/bin/rm" "-rf" folder))))
 
 (defcommand restart-seance ()
-  "Quit and open Seance again, with the update if there is one. Asks first if a program is
-running."
+  (:label "Restart Seance")
+  "Quit and open Seance again, with the update if there is one.
+
+If a program is still running in any buffer, it asks first, and only \"y\" or \"yes\" goes
+ahead. All shells end, and buffers, tabs and panes aren't opened again.
+
+It's only for the app. A Seance that runs from source says to start it again yourself."
   (flet ((restart-now () (setf *restart* t *quit* t)))
     (cond ((not *in-app*) (message "This Seance runs from source, so start it again yourself"))
           ((find-if (lambda (terminal) (shell-busy-p (terminal-shell terminal)))

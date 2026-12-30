@@ -291,7 +291,7 @@ own copy, which is read-only: put your changes in `init.lisp`.
 ```lisp
 (setf *cursor-color* '(120 255 160))
 (defun mode-line () (format nil "~A | ~D messages" (terminal-title *terminal*) (length *messages*)))
-(defcommand hello () "Say hi." (message "Hello from Lisp"))
+(defcommand hello () (:label "Say hi") "Greet you." (message "Hello from Lisp"))
 (define-key *global-map* "s-y" 'hello)
 ```
 
@@ -327,6 +327,8 @@ until you pick a restart.
 | Ask for a line of text | `(ask "Name: " (lambda (name) ...))` |
 | Make a command and bind it | `defcommand`, `define-key`, or `define-keys` for several, with `*global-map*` or `*leader-map*` |
 | Bind a key to any expression | `(define-keys *leader-map* "g g" (send-string "git ") :description "Git")` |
+| Say something else about one key | `(define-keys *leader-map* "m" 'only-pane :description "Maximize")` |
+| Write docs for a command | its `:label` and docstring, explained under "Writing docs" |
 | Say what a group of keys is for | `(define-prefix *leader-map* "g" "Git")`, `keymap-description` |
 | Open things | `(split-pane :right)`, `(open-tab)`, `(open-terminal)`, `(new-buffer)`, `(new-window)` |
 | Find and show a buffer | `(show-terminal (buffer-named "logs"))`, `*terminals*`, `*tabs*`, `*pane*` |
@@ -343,6 +345,41 @@ until you pick a restart.
 
 Commands are safe to call from Emacs. Wrap anything else that touches the terminal
 from there in `(with-lock ...)`, because libghostty-vt isn't thread-safe.
+
+## Writing docs
+
+Everything in Seance says what it's for, and people write that: nothing is made up from names.
+A command has two pieces:
+
+```lisp
+(defcommand maximize-pane (&optional (pane *pane*))
+  (:label "Maximize")
+  "Close every pane in the tab except one.
+
+PANE is the one to keep, and it's the current one if you leave it out. What's in the
+others keeps running, and SWITCH-BUFFER brings it back."
+  (select-pane pane)
+  (only-pane))
+```
+
+- **The label** is what which-key shows for the command's keys: a few words, with a capital and
+  without a period. `:description` in `define-keys` says something else on one key, and
+  `(setf (command-label 'only-pane) "Maximize")` changes the label of a command that isn't yours.
+- **The docstring** is for help. Its first line is a sentence that makes sense by itself, because
+  Option-X shows only that. After an empty line comes the rest: what the command acts on, what
+  its arguments mean, what happens in unusual cases, and which functions, variables and hooks are
+  involved. Names of those are in capitals.
+
+Functions, macros and variables have a docstring too. Help adds the rest by itself: how to call
+it, its keys or its value, where it's defined, and its source.
+
+You can leave docs out while you're trying something. Which-key then shows the command's name in
+a dimmer color, and help says "Not documented". `find-undocumented`, from Option-X, lists what
+still needs a label or a docstring, in Seance, `init.lisp` and plugins, and Return opens its
+source. In a plugin's tests, `(undocumented '(:command))` returns the same as a list.
+
+If a plugin has keymaps of its own, it adds them to `*help-keymaps*`, so that help lists the
+keys of its commands.
 
 ## Fonts
 
@@ -557,7 +594,7 @@ on the ones above it.
 | `windows.lisp` | Opening, closing and going between windows, and the settings for that |
 | `develop.lisp` | Commands for changing Seance: Option-:, find source, load init, restore, plugins, the Sly server |
 | `update.lisp` | `update-seance` and `restart-seance`: getting a newer build of the app |
-| `help.lisp` | Option-H: looking up what's defined, and `show-help`, which puts it on screen |
+| `help.lisp` | Option-H: looking up what's defined, `show-help`, which puts it on screen, and `find-undocumented` |
 | `bindings.lisp` | The default keys, all in one place |
 | `mac.lisp` | What only macOS has: asking about programs, calling Objective-C, sharing keys with the menu bar, the Dock icon, and unpacking and checking an update |
 | `linux.lisp` | What only Linux has: the same about programs, and opening a window when you start it again |

@@ -39,7 +39,17 @@ NEW-WINDOW."
     window))
 
 (defcommand new-window (&optional terminal)
-  "Open another window, with a new shell."
+  (:label "New window")
+  "Open another window, with a new shell.
+
+It belongs to the same Seance, so it shares buffers, settings and keys with the others. It
+opens a little to the lower right of this one, by *WINDOW-OFFSET* points.
+
+TERMINAL is a buffer to show instead of starting a shell:
+  (new-window (buffer-named \"logs\"))
+
+This only asks for the window, and the frame loop opens it before the next frame. So it can be
+called from Emacs, and *WINDOW* is still the old one when it returns."
   (run-in-frame-loop
    (lambda ()
      (if *window*
@@ -70,7 +80,16 @@ NEW-WINDOW."
            (discard-window *window*))))
 
 (defcommand close-window ()
-  "Close this window and end the shells in it. Asks first if a program is running in one."
+  (:label "Close window")
+  "Close this window and end the shells in it.
+
+If a program is still running in one of them, it asks first, and only \"y\" or \"yes\" goes
+ahead. A shell that another window also shows keeps running. You can still read the text of the
+ones that ended, with SWITCH-BUFFER, until there are more than *ENDED-BUFFERS* of them.
+
+If this is the last window, Seance quits, which ends the shells in every buffer. Two settings
+change this: *CLOSE-WINDOW-ENDS-SHELLS* and *QUIT-WITH-LAST-WINDOW*. FINISH-CLOSING-WINDOW is
+the part that doesn't ask."
   (let ((busy (count-if (lambda (terminal) (shell-busy-p (terminal-shell terminal)))
                         (shells-to-end))))
     (if (zerop busy)
@@ -82,7 +101,11 @@ NEW-WINDOW."
                  (finish-closing-window)))))))
 
 (defcommand next-window ()
-  "Go to the next window."
+  (:label "Next window")
+  "Go to the next window, and bring it to the front.
+
+It goes through all of Seance's windows, and starts again after the last one. If this is the
+only one, it says so. FOCUS-WINDOW goes to a given window, and *WINDOWS* has them all."
   (if (other-windows)
       (let ((window (step-through *window* (open-windows) 1)))
         (run-in-frame-loop (lambda () (focus-window window))))

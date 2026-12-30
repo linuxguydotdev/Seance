@@ -2,7 +2,8 @@
 ;;;; or what Linux has for them, with Ctrl and Shift. Then come the ones after the leader key,
 ;;;; which are the same on both, on the letters Doom Emacs has where they fit. Linux has fewer
 ;;;; of its own because desktops take the keys with Super, its Cmd. "C-C" is Ctrl-Shift-C.
-;;;; Rebind any of them in init.lisp with DEFINE-KEY.
+;;;; Rebind any of them in init.lisp with DEFINE-KEY. What which-key shows for a key is the
+;;;; :LABEL in its command's definition, unless the key has a :DESCRIPTION here.
 ;;;; core.lisp explains how keys are written; s- is Cmd.
 
 (in-package :seance)
@@ -134,8 +135,10 @@
 
 (loop for number from 1 to 9            ; Cmd-1 or TAB 1 goes to the first tab
       do #+darwin
-         (define-key *global-map* (format nil "s-~D" number) 'select-tab)
-         (define-key *leader-map* (format nil "TAB ~D" number) 'select-tab))
+         (define-key *global-map* (format nil "s-~D" number) 'select-tab
+           (format nil "Go to tab ~D" number))
+         (define-key *leader-map* (format nil "TAB ~D" number) 'select-tab
+           (format nil "Go to tab ~D" number)))
 
 ;;; Windows, which Doom calls frames, and quitting
 

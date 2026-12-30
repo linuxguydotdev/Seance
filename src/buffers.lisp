@@ -43,12 +43,29 @@ one you used is first. Those whose shell ended are near the end, and the current
                            (list *terminal*)))))
 
 (defcommand switch-buffer ()
-  "Choose which buffer this pane shows."
+  (:label "Switch buffer")
+  "Choose which buffer this pane shows.
+
+A buffer is a terminal with its shell. Type parts of its name, the program that's running, its
+folder or its title. The one you used last is first, so Return alone goes back and forth
+between two. Buffers whose shell has ended come near the end.
+
+The buffer that was here keeps running. Choosing one that another pane also shows is fine: both
+show it, at the size that fits in both.
+
+From Lisp: (show-terminal (buffer-named \"logs\")). MATCHING-BUFFERS makes the list."
   (ask "Buffer: " 'show-terminal
        :candidates 'matching-buffers :describe 'buffer-line))
 
 (defcommand new-buffer ()
-  "Start a new shell in this pane. The one that was here keeps running."
+  (:label "New buffer")
+  "Start a new shell in this pane.
+
+The buffer that was here keeps running, and SWITCH-BUFFER brings it back. To see both at once,
+use SPLIT-RIGHT or NEW-TAB instead.
+
+It runs *SHELL*. From Lisp, OPEN-TERMINAL makes a buffer with a name or a size of your choice,
+or one without a shell, and SHOW-TERMINAL puts it in a pane."
   (show-terminal (open-terminal :columns (terminal-columns *terminal*)
                                 :lines (terminal-lines *terminal*))))
 
@@ -65,15 +82,35 @@ whose shell ended."
         (message "There's no other buffer to show"))))
 
 (defcommand next-buffer ()
-  "Show the next buffer in this pane."
+  (:label "Next buffer")
+  "Show the next buffer in this pane.
+
+It goes through *TERMINALS* in the order they were opened, and starts again after the last one.
+It skips buffers that the tab's other panes show, and those whose shell has ended. If that
+leaves none, it says so. STEP-BUFFER goes any number of places."
   (step-buffer 1))
 
 (defcommand previous-buffer ()
-  "Show the previous buffer in this pane."
+  (:label "Previous buffer")
+  "Show the previous buffer in this pane.
+
+It goes back through *TERMINALS*, in the order they were opened, and on to the last one after
+the first. It skips buffers that the tab's other panes show, and those whose shell has ended.
+To go back to the one you used last, SWITCH-BUFFER and Return is quicker."
   (step-buffer -1))
 
 (defcommand kill-buffer ()
-  "End this shell and close its pane. Asks first if a program is running in it."
+  (:label "End this shell")
+  "End this shell and close its pane.
+
+If it's still running a program, it asks first, and only \"y\" or \"yes\" goes ahead. Every
+pane that shows the buffer closes, in all windows, and a window without panes closes too. The
+last pane of the last window shows another buffer instead. When no shell is left, Seance
+quits, unless *QUIT-WITH-LAST-WINDOW* is NIL.
+
+CLOSE-TERMINAL does the work. It hangs up the shell, takes the buffer out of *TERMINALS* and
+calls *CLOSE-HOOK* with it. From Lisp, (close-terminal terminal) ends any buffer without
+asking. To close a pane and keep its shell, use CLOSE-PANE."
   (let ((terminal *terminal*))
     (if (and (terminal-shell terminal) (shell-busy-p (terminal-shell terminal)))
         (ask (format nil "~A is still running something. End it? (y or n) "
@@ -84,7 +121,14 @@ whose shell ended."
         (close-terminal terminal))))
 
 (defcommand rename-buffer ()
-  "Give this buffer a name. An empty one undoes that."
+  (:label "Rename buffer")
+  "Give this buffer a name.
+
+The name shows in the bottom bar and in the tab, in place of the title that programs set, and
+finds the buffer in SWITCH-BUFFER and BUFFER-NAMED. No two buffers can have the same one, not
+even with other capitals. An empty name goes back to the one it had at first.
+
+From Lisp, set TERMINAL-NAME, and TERMINAL-RENAMED to T so that it shows instead of the title."
   (let ((terminal *terminal*))
     (ask (format nil "Name for ~A: " (terminal-name terminal))
          (lambda (name)

@@ -50,5 +50,16 @@ says what each file holds ("Where things are"); keep that table true.
 ## Style
 
 Plain words and whole names (`columns`, not `cols`). Every file opens with a comment
-saying what it's for. Docstrings on commands show in Option-X, so write them for a person.
-Lines stay under about 95 characters.
+saying what it's for. Lines stay under about 95 characters.
+
+**Docs are part of the work.** Help shows docstrings to the people who build on Seance, so
+every command, function, macro and variable gets a full one, written by hand:
+
+- The first line is a sentence that makes sense by itself. Lists show only that.
+- After an empty line: what it acts on, what the arguments or values mean, what it returns,
+  what happens in unusual cases, and which other names are involved, in capitals.
+- Check each claim against the code, and update the docstring when the code changes.
+- A command also has a `(:label "Close other panes")` before its docstring, for which-key: a few
+  words, a capital, no period. Never make labels or docs from names.
+
+`find-undocumented` lists what's missing, and the tests fail for a command without docs.

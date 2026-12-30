@@ -90,7 +90,13 @@
 
 ;;; Keymaps and commands
 
-(defcommand test-command () "A test." (message "ran it"))
+(defcommand test-command ()
+  (:label "Run a test")
+  "A test.
+
+It says so."
+  (message "ran it"))
+(defcommand test-bare-command () (message "ran it bare"))
 
 (let ((map (make-keymap)))
   (define-key map "s-C-x" 'one)
@@ -119,7 +125,7 @@
     "g" group :description "Group"
     "h" 'test-command
     "h" nil)
-  (flet ((line (key) (binding-line (cons key (key-binding map key))))
+  (flet ((line (key) (binding-line (cons key (key-binding map key)) :keymap map))
          (help (key)
            (show-binding-help key (key-binding map key))
            (prog1 (help-page-text *help*) (setf *help* nil))))
@@ -140,15 +146,53 @@
                 (string= "A function" (binding-text (key-binding map "c")))
                 (search "Group" (line "g"))
                 (search "(push (* amount 10) *test-runs*)" (line "a"))
-                (search "test-command" (line "d")) (search "A test." (line "d"))))
+                (search "test-command" (line "d"))
+                (search "Run a test" (line "e")) (search "test-command" (line "e"))))
     (check "help has both"
            (and (search "Push a letter" (help "b"))
                 (search "(push \"b\" *test-runs*)" (help "b"))
-                (search "no description" (help "a")) (search "A test." (help "e"))))))
-(check "a command keeps its own description, and a key needs something to run"
-       (flet ((fails (form) (null (ignore-errors (funcall (compile nil `(lambda () ,form))) t))))
-         (and (fails '(define-keys (make-keymap) "a" 'test-command :description "No"))
-              (null (ignore-errors (macroexpand-1 '(define-keys (make-keymap) "a")))))))
+                (search "Not documented" (help "a")) (search "It says so." (help "e"))))))
+(check "a key needs something to run"
+       (null (ignore-errors (macroexpand-1 '(define-keys (make-keymap) "a")))))
+
+;;; Labels, which people write
+
+(check "a command has its label, docstring and body, in either order"
+       (and (equal '("L" "D" (1 2)) (multiple-value-list
+                                     (split-command-body '((:label "L") "D" 1 2))))
+            (equal '("L" "D" (1)) (multiple-value-list (split-command-body '("D" (:label "L") 1))))
+            (equal '("L" nil ("D")) (multiple-value-list (split-command-body '((:label "L") "D"))))
+            (equal '(nil nil ("D")) (multiple-value-list (split-command-body '("D"))))
+            (string= "ran it" (test-command))
+            (equal "Run a test" (command-label 'test-command))
+            (null (command-label 'test-bare-command))))
+(let ((map (make-keymap)))
+  (define-keys map
+    "a" 'test-command
+    "b c" 'test-command :description "Only here"
+    "d" 'test-bare-command
+    "e" (message "hi") :description "Say hi"
+    "f" (message "hi"))
+  (define-key map "g" 'test-command (format nil "Tab ~D" 3))
+  (define-prefix map "b" "Group")
+  (flet ((label (keys) (key-label map keys))
+         (text (key) (multiple-value-list (binding-text (key-binding map key) (key-label map key)))))
+    (check "a key has its command's label, or one of its own"
+           (and (equal "Run a test" (label "a")) (equal "Only here" (label "b c"))
+                (equal "Tab 3" (label "g")) (equal "+Group" (label "b"))
+                (equal "Say hi" (label "e")) (null (label "d")) (null (label "x")) (null (label "x y"))
+                (eq 'test-command (key-binding map "b c")) (where-is 'test-command map)))
+    (check "without a label there's the name, and that nobody wrote it"
+           (and (equal '("Run a test" t) (text "a")) (equal '("test-bare-command" nil) (text "d"))
+                (equal '("+Group" t) (text "b"))
+                (equal '("(message \"hi\")" nil) (text "f"))))
+    (define-key map "b c" 'test-bare-command)
+    (check "a key with another command loses the old one's label" (null (label "b c")))
+    (setf (command-label 'test-bare-command) "Mine")
+    (check "a label can be changed, until the command is defined again"
+           (and (equal "Mine" (label "d"))
+                (progn (eval '(defcommand test-bare-command () (message "ran it bare")))
+                       (null (label "d")))))))
 
 (let ((map (make-keymap)))
   (define-prefix map "g" "Test group")
@@ -164,8 +208,9 @@
          (and (equal '("g a" "z a") (mapcar #'car (keymap-bindings map)))
               (equal '("g" "g a" "z" "z a") (mapcar #'car (keymap-bindings map "" t)))))
   (check "help shows what a prefix is for"
-         (and (search "Test group" (binding-line (cons "g" (key-binding map "g"))))
-              (search "+1 more" (binding-line (cons "g" (key-binding map "g")))))))
+         (and (search "+Test group" (binding-line (cons "g" (key-binding map "g")) :keymap map))
+              (search "Run a test" (progn (show-prefix-help "g" (key-binding map "g"))
+                                          (prog1 (help-page-text *help*) (setf *help* nil)))))))
 
 (check "every default prefix has a description"
        (loop for (nil . binding) in (keymap-bindings *global-map* "" t)
@@ -233,10 +278,10 @@
        (let ((text (help-text 'test-helper)))
          (and (search "(test-helper one &optional two)" text) (search "Help the tests." text))))
 (check "help shows a variable's value now"
-       (let ((*test-setting* '(3 4))) (search "Value: (3 4)" (help-text '*test-setting*))))
+       (let ((*test-setting* '(3 4))) (search (format nil "Value~%  (3 4)") (help-text '*test-setting*))))
 (check "help says so when there's no documentation"
-       (search "no documentation" (help-text '*test-undocumented*)))
-(check "help shows keys" (search (format nil "Keys: ~A" #+darwin "s-c" #-darwin "C-C")
+       (search "Not documented" (help-text '*test-undocumented*)))
+(check "help shows keys" (search (format nil "Keys~%  ~A" #+darwin "s-c" #-darwin "C-C")
                                  (help-text 'copy)))
 (check "help shows an accessor's slot documentation"
        (search "Which part." (help-text 'test-thing-part)))
@@ -245,6 +290,83 @@
             (search "src/terminal.lisp" (help-text 'terminal-cursor))
             (search "src/terminal.lisp" (help-text 'terminal))
             (search "src/commands.lisp" (help-text 'copy))))
+(check "describe-key starts with the key, and names the others"
+       (let ((text (help-text 'test-command "M-SPC z t")) (copy (help-text 'copy "M-x")))
+         (and (eql 0 (search "M-SPC z t" text))
+              (search "M-SPC z t runs the command test-command, defined in" text)
+              (search "It is bound to" copy)
+              (string= "a" (words-list '("a"))) (string= "a and b" (words-list '("a" "b")))
+              (string= "a, b and c" (words-list '("a" "b" "c"))))))
+(defvar *test-map* (make-keymap))
+(check "help lists keys from a plugin's keymap, with its name"
+       (let ((*help-keymaps* (append *help-keymaps* '(("test" . *test-map*)))))
+         (define-key *test-map* "t" 'test-command)
+         (and (search "<test> t" (help-text 'test-command))
+              (search "<help> q" (help-text 'close-help)))))
+(defvar *test-code* ";; one
+(in-package :seance)
+#+no-such-system (defun a () 1)
+#| two |#
+(defun b () ; here
+  2) (defvar c)")
+(check "forms are found as they're written"
+       (equal (list "(in-package :seance)" (format nil "(defun b () ; here~%  2)") "(defvar c)")
+              (loop for (nil start end) in (source-forms *test-code*)
+                    collect (subseq *test-code* start end))))
+(check "help shows the source, with its comments"
+       (and (search "(defcommand screenshot ()" (help-text 'screenshot))
+            (search ";; The terminal keeps working" (help-text 'update-seance))
+            (search "(defmacro with-lock" (help-text 'with-lock))
+            (search "(defvar *font-size*" (help-text '*font-size*))
+            (search "(defclass terminal" (help-text 'terminal-cursor))
+            (search "(defstruct cell" (help-text 'cell))))
+(check "but the docstring only once"
+       (and (search (format nil "\"Close this pane, and keep what's in it running. ...\"~%")
+                    (help-text 'close-pane))
+            (search "sees.  ...\" (b))" (shorten-docstring
+                                      (format nil "(a \"He \\\"sees. ~%~%More.\" (b))")
+                                      (format nil "He \"sees. ~%~%More.")))))
+(let ((*load-pathname* nil) (*load-truename* nil))
+  (check "also of what was evaluated without a file"
+         (search "(defun test-evaluated (x) \"Doc.\" (* x 2))"
+                 (progn (eval '(defun test-evaluated (x) "Doc." (* x 2)))
+                        (evaluated-source-text 'test-evaluated)))))
+
+;;; Everything has docs
+
+(defun doc-problem (name)
+  "What's wrong with how the command NAME is documented, or NIL."
+  (let* ((label (command-label name))
+         (lines (uiop:split-string (or (documentation name 'function) "") :separator '(#\Newline)))
+         (summary (first lines)))
+    (cond ((null label) "no label")
+          ((or (> (length label) 28) (not (upper-case-p (char label 0)))
+               (char= #\. (char label (1- (length label)))))
+           "a label that isn't a few words with a capital and no period")
+          ((string= summary "") "no docstring")
+          ((char/= #\. (char summary (1- (length summary))))
+           "a first line that isn't a sentence")
+          ((or (null (rest lines)) (string/= "" (second lines)) (null (third lines)))
+           "no more than a summary")
+          ((find-if (lambda (line) (> (length line) 95)) lines) "lines that are too long"))))
+
+(check "every command has a label, a summary and more"
+       (let ((problems (loop for name in *commands*
+                             for problem = (unless (eql 0 (search "TEST-" (symbol-name name)))
+                                             (doc-problem name))
+                             when problem collect (format nil "~(~A~) has ~A" name problem))))
+         (format t "~{  ~A~%~}" problems)
+         (null problems)))
+(check "find-undocumented knows what's missing"
+       (and (equal '(test-bare-command :command "label" "docstring")
+                   (assoc 'test-bare-command (undocumented '(:command))))
+            (null (assoc 'test-command (undocumented)))
+            (null (assoc 'make-cell (undocumented)))
+            (assoc '*test-undocumented* (undocumented '(:variable)))
+            (progn (find-undocumented)
+                   (prog1 (search "test-bare-command"
+                                  (undocumented-line (first (current-candidates))))
+                     (cancel-minibuffer)))))
 (check "help can be written for every name"
        (every (lambda (symbol) (plusp (length (help-text symbol)))) (help-symbols)))
 (check "long lines wrap at spaces and stay indented"
@@ -444,7 +566,7 @@
 (check "Option-H B finds a prefix by its description, and lists its keys"
        (progn (handle-key "M-h" :modifiers '(:meta))
               (handle-key "b" :text "b")
-              (loop for character across "+6 more buffers"
+              (loop for character across "+buffers"
                     do (handle-key (if (char= character #\Space) "SPC" (string character))
                                    :text (string character)))
               (handle-key "RET")

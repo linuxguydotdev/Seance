@@ -291,15 +291,36 @@ TERMINAL, or a new shell."
     (select-pane new)))
 
 (defcommand split-right ()
-  "Split this pane and start a shell to the right."
+  (:label "Split right")
+  "Split this pane, and start a shell to the right.
+
+The new pane gets half of the room, and you're in it. If that would make a pane smaller than
+*SMALLEST-PANE*, nothing happens except that the bottom bar says so.
+
+SPLIT-PANE does the work, and can show a buffer that's already there:
+  (split-pane :right (buffer-named \"logs\"))"
   (split-pane :right))
 
 (defcommand split-down ()
-  "Split this pane and start a shell below."
+  (:label "Split down")
+  "Split this pane, and start a shell below.
+
+The new pane gets half of the room, and you're in it. If that would make a pane smaller than
+*SMALLEST-PANE*, nothing happens except that the bottom bar says so.
+
+SPLIT-PANE does the work, and can show a buffer that's already there:
+  (split-pane :down (buffer-named \"logs\"))"
   (split-pane :down))
 
 (defcommand close-pane ()
-  "Close this pane. What's in it keeps running."
+  (:label "Close pane")
+  "Close this pane, and keep what's in it running.
+
+The panes beside it get its room. SWITCH-BUFFER brings the buffer back. If it's the only pane
+in its tab, the tab closes as well. The only pane of a window doesn't close: use CLOSE-WINDOW
+for that.
+
+To end the shell too, use KILL-BUFFER. REMOVE-PANE closes any pane from Lisp."
   (let ((label (terminal-label)))
     (cond ((rest (all-panes))
            (remove-pane *pane*)
@@ -308,11 +329,20 @@ TERMINAL, or a new shell."
           (t (message "This is the only pane")))))
 
 (defcommand only-pane ()
-  "Close the other panes in this tab. What's in them keeps running."
+  (:label "Close other panes")
+  "Close every pane in this tab except this one.
+
+What's in the others keeps running, and SWITCH-BUFFER brings it back. Other tabs stay as they
+are. It works by making *PANE* the root of *TAB*, in place of the splits that were there."
   (setf (tab-root *tab*) *pane*))
 
 (defcommand balance-panes ()
-  "Make the panes in each split the same size."
+  (:label "Same size for all panes")
+  "Make the panes in each split the same size.
+
+Panes in a row share its width equally, and panes in a column its height. A split inside
+another counts as one there, however many panes it has, so not every pane in the tab has to end
+up with the same size. AREA-SHARE is the part that a pane or a split gets."
   (labels ((balance (area)
              (setf (area-share area) 1)
              (when (typep area 'split) (mapc #'balance (split-children area)))))
@@ -323,11 +353,19 @@ TERMINAL, or a new shell."
   (nth (mod (+ (position item list) amount) (length list)) list))
 
 (defcommand next-pane ()
-  "Go to the next pane."
+  (:label "Next pane")
+  "Go to the next pane in this tab.
+
+It goes from left to right and from top to bottom, one split at a time, and starts again after
+the last one. TAB-PANES has them in that order, and SELECT-PANE goes to a given one."
   (select-pane (step-through *pane* (tab-panes) 1)))
 
 (defcommand previous-pane ()
-  "Go to the previous pane."
+  (:label "Previous pane")
+  "Go to the previous pane in this tab.
+
+It goes the other way through the same order as NEXT-PANE, and on to the last pane after the
+first."
   (select-pane (step-through *pane* (tab-panes) -1)))
 
 (defun pane-beside (direction)
@@ -350,7 +388,31 @@ are several, it's the one level with the middle of this one."
         (select-pane pane)
         (message "There's no pane ~(~A~) of here" direction))))
 
-(defcommand pane-left () "Go to the pane on the left." (go-to-pane :left))
-(defcommand pane-right () "Go to the pane on the right." (go-to-pane :right))
-(defcommand pane-up () "Go to the pane above." (go-to-pane :up))
-(defcommand pane-down () "Go to the pane below." (go-to-pane :down))
+(defcommand pane-left ()
+  (:label "Go left")
+  "Go to the pane on the left.
+
+If there are several, it's the one level with the middle of this pane. If there's none, it says
+so. PANE-BESIDE finds the pane, and returns NIL if there isn't one."
+  (go-to-pane :left))
+(defcommand pane-right ()
+  (:label "Go right")
+  "Go to the pane on the right.
+
+If there are several, it's the one level with the middle of this pane. If there's none, it says
+so. PANE-BESIDE finds the pane, and returns NIL if there isn't one."
+  (go-to-pane :right))
+(defcommand pane-up ()
+  (:label "Go up")
+  "Go to the pane above.
+
+If there are several, it's the one above the middle of this pane. If there's none, it says so.
+PANE-BESIDE finds the pane, and returns NIL if there isn't one."
+  (go-to-pane :up))
+(defcommand pane-down ()
+  (:label "Go down")
+  "Go to the pane below.
+
+If there are several, it's the one below the middle of this pane. If there's none, it says so.
+PANE-BESIDE finds the pane, and returns NIL if there isn't one."
+  (go-to-pane :down))
