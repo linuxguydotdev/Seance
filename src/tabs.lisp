@@ -4,23 +4,42 @@
 (in-package :seance)
 
 (defvar *tab-bar* :several
-  "When to show the bar with the tabs: T always, NIL never, :SEVERAL if there's more than one.")
-(defvar *tab-columns* 28 "How many characters wide a tab is, if there's room.")
+  "When to show the bar with the tabs: T for always, NIL for never.
+
+:SEVERAL shows it in a window that has more than one tab. A change shows at once, and the
+panes get more or less room.")
+
+(defvar *tab-columns* 28
+  "How many characters wide a tab is in the bar at the top, if there's room.
+
+With many tabs, they share the width of the window instead. See TAB-WIDTH.")
 
 (defun tab-label (tab)
-  "What a tab is called: the name you gave it, or what's in its selected pane."
+  "What TAB is called in the bar at the top, without its number.
+
+It's the name that RENAME-TAB gave it, or else the TERMINAL-LABEL of what's in its selected
+pane."
   (or (tab-name tab) (terminal-label (pane-terminal (tab-pane tab)))))
 
 (defun tab-bar-height ()
+  "How tall the bar with the tabs is, in points, or 0 if it isn't shown.
+
+The panes start below it. *TAB-BAR* says when it's shown."
   (if (if (eq *tab-bar* :several) (rest *tabs*) *tab-bar*)
       (ceiling (+ *cell-height* 4))
       0))
 
 (defun tab-width ()
-  "Points across each tab in the bar."
+  "How wide each tab is in the bar, in points.
+
+It's *TAB-COLUMNS* characters, or less if the tabs don't fit in the window that way."
   (min (* *tab-columns* *cell-width*) (floor (window-width) (max 1 (length *tabs*)))))
 
 (defun draw-tab-bar ()
+  "Draw the bar with the tabs at the top of the current window, if it's shown.
+
+Each has its number, which is the one SELECT-TAB goes by, and its TAB-LABEL. The one you're
+in has the color of the window."
   (let ((height (tab-bar-height)) (width (tab-width)))
     (when (plusp height)
       (draw-rectangle 0 0 (window-width) height *bar-background*)
@@ -37,17 +56,26 @@
                               (mix *bar-foreground* *bar-background* 0.35)))))))
 
 (defun shorten (text length)
-  "TEXT, cut to LENGTH characters with dots at the end if it's longer."
+  "TEXT, or if it's longer than LENGTH characters, its start with two dots at the end.
+
+With the dots, it's LENGTH characters long."
   (if (<= (length text) length)
       text
       (concatenate 'string (subseq text 0 (max 0 (- length 2))) "..")))
 
 (defun click-tab-bar (x)
+  "Go to the tab at X, in points from the left of the window.
+
+HANDLE-MOUSE calls this for a click in the bar. A click to the right of the last tab does
+nothing."
   (let ((tab (nth (floor x (tab-width)) *tabs*)))
     (when tab (select-pane (tab-pane tab)))))
 
 (defun open-tab (&optional terminal)
-  "Make a tab after this one that shows TERMINAL, or a new shell, and go to it."
+  "Make a tab after the current one, go to it, and return it.
+
+It has one pane, which shows TERMINAL, or a new shell if you leave that out. This is for the
+current window. NEW-TAB is the command for it."
   (let* ((pane (make-instance 'pane :terminal *terminal*))
          (new (make-instance 'tab :root pane :pane pane)))
     (setf *tabs* (loop for tab in *tabs* collect tab when (eq tab *tab*) collect new))
@@ -96,6 +124,9 @@ left that tab."
   (select-pane (tab-pane (step-through *tab* *tabs* -1))))
 
 (defun matching-tabs (text)
+  "The tabs of the current window that have TEXT in their label, in any case, as a list.
+
+SELECT-TAB uses it when it asks for a tab."
   (remove-if-not (lambda (tab) (search text (tab-label tab) :test #'char-equal)) *tabs*))
 
 (defcommand select-tab ()

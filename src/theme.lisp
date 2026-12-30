@@ -6,23 +6,70 @@
 
 (in-package :seance)
 
-(defvar *foreground* nil "Color of text that has none of its own.")
-(defvar *background* nil "Color of the window.")
+(defvar *foreground* nil
+  "The color of text that has none of its own, as (r g b) with numbers from 0 to 255.
+
+A theme sets it, with USE-THEME. A program can choose another for its own terminal, and
+while that pane is drawn, this has the program's color. Setting it shows at once.")
+
+(defvar *background* nil
+  "The color of the window behind the text, as (r g b).
+
+A theme sets it, with USE-THEME. A program can choose another for its own terminal, and
+while that pane is drawn, this has the program's color.")
+
 (defvar *bold-color* nil
-  "Color of bold text that has none of its own. NIL for the same as other text.")
-(defvar *cursor-color* nil "Color of the cursor, and of headings in help.")
+  "The color of bold text that has none of its own, as (r g b), or NIL.
+
+NIL gives it the same color as other text, *FOREGROUND*. In a theme it's :BOLD.")
+
+(defvar *cursor-color* nil
+  "The color of the cursor, as (r g b).
+
+Headings in help and the cursor in a prompt have it too. A theme that doesn't set :CURSOR
+has it the same as the text. A program can choose another for its own terminal.")
+
 (defvar *cursor-text-color* nil
-  "Color of the character under the cursor. NIL for the window's color.")
-(defvar *selection-color* nil "Color behind selected text and the chosen line.")
+  "The color of the character under the cursor, as (r g b), or NIL.
+
+NIL gives it the color of the window, *BACKGROUND*. It only counts for the solid cursor of
+the pane you're typing in. In a theme it's :CURSOR-TEXT.")
+
+(defvar *selection-color* nil
+  "The color behind selected text, and behind the chosen line in a list, as (r g b).
+
+If a theme doesn't set :SELECTION, it's a mix of the background and the cursor's color.")
+
 (defvar *selection-text-color* nil
-  "Color of selected text. NIL to leave each character its own.")
-(defvar *bar-foreground* nil "Color of text in the bars.")
-(defvar *bar-background* nil "Color of the bottom bar and the tab bar.")
+  "The color of selected text and of the chosen line in a list, as (r g b), or NIL.
+
+NIL leaves each selected character the color it has. In a theme it's :SELECTION-TEXT.")
+
+(defvar *bar-foreground* nil
+  "The color of text in the bottom bar and the tab bar, as (r g b).
+
+If a theme doesn't set :BAR-FOREGROUND, it's a little closer to the background than other
+text.")
+
+(defvar *bar-background* nil
+  "The color of the bottom bar and the tab bar, as (r g b).
+
+If a theme doesn't set :BAR-BACKGROUND, it's a little closer to the text than the background
+is. The tab you're in has the color of the window instead.")
+
 (defvar *divider-color* nil
-  "Color of the lines between panes. NIL for one between background and foreground.")
+  "The color of the lines between panes, as (r g b), or NIL.
+
+NIL makes one between *BACKGROUND* and *FOREGROUND*. In a theme it's :DIVIDER.
+*DIVIDER-WIDTH* is how wide they are.")
+
 (defvar *palette* nil
-  "The 256 colors that programs choose by number, as a vector. The first 16 are the
-ANSI colors, in the order of *ANSI-COLORS*.")
+  "The 256 colors that programs choose by number, as a vector of (r g b).
+
+The first 16 are the ANSI colors, in the order of *ANSI-COLORS*. A theme sets those, and can
+set any other with :PALETTE. The rest are xterm's, from DEFAULT-PALETTE. Setting an element
+shows at once:
+  (setf (aref *palette* 1) '(224 108 117))")
 
 (defvar *default-colors*
   '(:background "#ffffff" :foreground "#000000" :cursor "#000000"
@@ -32,15 +79,23 @@ ANSI colors, in the order of *ANSI-COLORS*.")
     :bright-black "#7f7f7f" :bright-red "#ff0000" :bright-green "#00ff00"
     :bright-yellow "#ffff00" :bright-blue "#5c5cff" :bright-magenta "#ff00ff"
     :bright-cyan "#00ffff" :bright-white "#ffffff")
-  "The colors a theme gets if it leaves them out. They're the ones xterm has if you
-don't configure it.")
+  "The colors that a theme gets if it leaves them out, written like a theme's.
+
+They're the ones that xterm has if you don't configure it. The bars, the divider and a few
+others aren't here, because SET-COLORS makes them from the theme's own colors.")
 
 (cffi:defcfun ("ghostty_color_palette_default" %default-palette) :void
+  "Write libghostty-vt's 256 colors to COLORS, a pointer to room for 768 bytes.
+
+Each color is a byte for red, one for green and one for blue. DEFAULT-PALETTE returns them as
+a Lisp vector, and is the one to use."
   (colors :pointer))
 
 (defun default-palette ()
-  "The 256 colors libghostty-vt starts with, as a vector. From 16 up they're the
-same as xterm's: a cube of 216 colors, then 24 grays."
+  "The 256 colors that libghostty-vt starts with, as a fresh vector of (r g b).
+
+From number 16 up they're the same as xterm's: a cube of 216 colors, and then 24 grays.
+SET-COLORS puts the theme's colors over the first 16."
   (cffi:with-foreign-object (bytes :uint8 768)
     (%default-palette bytes)
     (coerce (loop for i below 768 by 3
@@ -52,20 +107,33 @@ same as xterm's: a cube of 216 colors, then 24 grays."
   '(:black :red :green :yellow :blue :magenta :cyan :white
     :bright-black :bright-red :bright-green :bright-yellow
     :bright-blue :bright-magenta :bright-cyan :bright-white)
-  "What a theme calls colors 0 to 15 of the palette.")
+  "What a theme calls the colors 0 to 15 of *PALETTE*, in that order.
+
+These are the colors that most programs use. The first eight are the normal ones, and the
+others are their bright versions.")
 
 (defparameter *theme-keys*
   (append '(:background :foreground :bold :cursor :cursor-text :selection :selection-text
             :bar-background :bar-foreground :divider :palette)
           *ansi-colors*)
-  "Everything a theme can set.")
+  "Everything that a theme can set, as a list of keywords.
+
+DEFINE-THEME takes these, and it's an error to give it another. *ANSI-COLORS* are part of
+it. All take one color, except :PALETTE, which takes numbers and colors in turn.")
 
 (defun mix (color other amount)
-  "A color AMOUNT (0 to 1) of the way from COLOR to OTHER."
+  "A color that's part of the way from COLOR to OTHER, both as (r g b).
+
+AMOUNT says how far: 0 is COLOR, 1 is OTHER, and 0.5 is in the middle. Use it for something
+that has to fit with any theme, such as (mix *background* *foreground* 0.2) for a quiet
+line."
   (mapcar (lambda (a b) (round (+ a (* amount (- b a))))) color other))
 
 (defun parse-color (color)
-  "COLOR as (r g b). It can be that already, or a string like \"#ff8800\"."
+  "COLOR as (r g b), with numbers from 0 to 255.
+
+COLOR can be that already, or a string such as \"#ff8800\". It's an error if it's anything
+else, with a message that says how to write one."
   (cond ((and (stringp color) (= 7 (length color)) (char= #\# (char color 0))
               (every (lambda (character) (digit-char-p character 16)) (subseq color 1)))
          (loop for i from 1 below 7 by 2
@@ -83,16 +151,29 @@ same as xterm's: a cube of 216 colors, then 24 grays."
     ;; The light text on black that xterm's own settings file suggests.
     (:xterm-dark :background "#000000" :foreground "#e5e5e5" :cursor "#e5e5e5"
                  :selection "#e5e5e5" :selection-text "#000000"))
-  "Each theme is a name followed by its colors. Add one with DEFINE-THEME.")
+  "Every theme, in the order they were defined, as a list of (name . colors).
 
-(defvar *theme* nil "The name of the current theme. Change it with USE-THEME.")
+DEFINE-THEME adds to it. The colors are how they were written, a keyword and a color in
+turn. NEXT-THEME and SEARCH-THEMES go through this list.")
+
+(defvar *theme* nil
+  "The name of the current theme, such as :XTERM.
+
+Change it with USE-THEME, because setting this doesn't change any color.")
 
 (defun theme-colors (name)
-  "The colors of the theme called NAME, the way they were written."
+  "The colors of the theme called NAME, the way they were written in DEFINE-THEME.
+
+It's a list with a keyword and a color in turn, so it can go at the end of another
+DEFINE-THEME, to make a theme that only differs in a few colors. It's an error if there's no
+such theme."
   (rest (or (assoc name *themes*) (error "There's no theme called ~(~S~)" name))))
 
 (defun parse-theme (colors)
-  "COLORS with each one as (r g b). An error if something in it isn't right."
+  "COLORS, written like a theme's, with each color as (r g b).
+
+It's an error if a key isn't one of *THEME-KEYS*, or if something isn't a color.
+DEFINE-THEME calls this to check a theme when it's defined, not only when you use it."
   (loop for (key value) on colors by #'cddr
         unless (member key *theme-keys*)
           do (error "~S isn't something a theme can set" key)
@@ -126,8 +207,13 @@ The first of two values for a color counts, so this changes one color of a theme
   name)
 
 (defun use-theme (name)
-  "Set the colors to the theme called NAME, one of *THEMES*. If there's no such theme,
-say so and keep the colors, so the rest of init.lisp still loads."
+  "Switch to the theme called NAME, one of *THEMES*, in every window.
+
+  (use-theme :xterm-dark)
+
+Returns true if it worked. If there's no such theme, it says so, keeps the colors there are
+and returns NIL, so the rest of init.lisp still loads. A theme has to be defined first, with
+DEFINE-THEME or by a plugin."
   (cond ((assoc name *themes*)
          (set-colors (theme-colors name))
          (setf *theme* name)
@@ -137,8 +223,12 @@ say so and keep the colors, so the rest of init.lisp still loads."
            nil)))
 
 (defun set-colors (colors)
-  "Draw in COLORS, written like a theme's. The ones left out are made from the others,
-or are the default ones."
+  "Draw in COLORS from now on, written like a theme's.
+
+The ones that are left out are made from the others, or are the ones in *DEFAULT-COLORS*. It
+sets all of *THEME-VARIABLES*, but not *THEME*. SEARCH-THEMES uses it to show a theme before
+you've chosen it. It's an error if something in COLORS isn't right, and then nothing
+changes."
   (let* ((colors (parse-theme colors))
          (defaults (parse-theme *default-colors*))
          (background (or (getf colors :background) (getf defaults :background)))
@@ -166,14 +256,21 @@ or are the default ones."
   '(*foreground* *background* *bold-color* *cursor-color* *cursor-text-color*
     *selection-color* *selection-text-color* *bar-foreground* *bar-background*
     *divider-color* *palette*)
-  "Everything SET-COLORS sets.")
+  "The names of the variables that SET-COLORS sets, for CURRENT-COLORS and RESTORE-COLORS.
+
+Each holds what's drawn with now, whichever theme it came from.")
 
 (defun current-colors ()
-  "The colors in use now, for RESTORE-COLORS."
+  "The colors in use now, as a list, for RESTORE-COLORS to go back to.
+
+They're the values of *THEME-VARIABLES*, in that order. Colors that you set yourself after
+choosing a theme are in it as well."
   (mapcar #'symbol-value *theme-variables*))
 
 (defun restore-colors (colors)
-  "Go back to COLORS, from CURRENT-COLORS."
+  "Go back to COLORS, a list from CURRENT-COLORS.
+
+SEARCH-THEMES does this if you leave it with Escape. *THEME* isn't changed."
   (mapc #'set *theme-variables* colors))
 
 (defcommand next-theme ()

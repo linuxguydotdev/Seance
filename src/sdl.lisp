@@ -31,7 +31,11 @@
 (in-package :seance)
 
 (defun load-bundled-libraries (folder)
-  "Load SDL3 and libghostty-vt from FOLDER in the app. On Linux, SDL3 is the system's."
+  "Load the C libraries when Seance runs as an app. FOLDER is where the app has them.
+
+On a Mac all of them are in the app: SDL3, SDL3_ttf and libghostty-vt. On Linux only
+libghostty-vt is, and the others are the system's. APP-MAIN calls this first. From source,
+the libraries are loaded along with sdl.lisp."
   #-darwin
   (mapc #'cffi:load-foreign-library '(cffi::libffi sdl::libsdl3 sdl::libsdl3-ttf))
   #+darwin
@@ -42,8 +46,10 @@
   (vt:load-library (namestring (merge-pathnames (vt::library-filename) folder))))
 
 (defun forget-libraries ()
-  "Close every C library before saving the app, or it would look for them in the
-folders this computer has them in."
+  "Close every C library, for SAVE-APP to call before it saves the app.
+
+Otherwise the app would look for them in the folders where the computer that built it has
+them. No C function works after this."
   (dolist (library (cffi:list-foreign-libraries))
     (cffi:close-foreign-library library))
   (setf vt::*library* nil))
@@ -59,9 +65,16 @@ folders this computer has them in."
   (cffi:defctype bool (:boolean :uint8)))
 
 (defmacro define-functions (&rest functions)
-  "Make C functions callable from Lisp. Each entry is (c-name name return-type (argument
-type)...), such as (\"SDL_RenderLine\" sdl::render-line sdl:bool (renderer :pointer)
-(x1 :float) (y1 :float) (x2 :float) (y2 :float))."
+  "Make C functions callable from Lisp, and export their names from the package SDL.
+
+Each entry is (c-name name return-type (argument type)...), with CFFI's types:
+  (sdl:define-functions
+    (\"SDL_RenderLine\" sdl::render-line sdl:bool (renderer :pointer)
+     (x1 :float) (y1 :float) (x2 :float) (y2 :float)))
+
+After that, (sdl:render-line ...) calls it. Use it in init.lisp for a function of SDL that
+Seance doesn't use itself. They're documented at https://wiki.libsdl.org/SDL3. A Lisp name
+should start with sdl:: the first time, because it isn't exported yet."
   `(progn
      ,@(loop for (c lisp return . arguments) in functions
              collect `(eval-when (:compile-toplevel :load-toplevel :execute)
@@ -165,6 +178,10 @@ type)...), such as (\"SDL_RenderLine\" sdl::render-line sdl:bool (renderer :poin
 ;;; Numbers from SDL's header files
 
 (defmacro define-numbers (&rest pairs)
+  "Define and export constants from SDL's header files. PAIRS are a name and its value in turn.
+
+SDL's functions and events use these numbers, such as SDL:+KEY-DOWN+ for the type of an
+event."
   `(progn ,@(loop for (name value) on pairs by #'cddr
                   collect `(eval-when (:compile-toplevel :load-toplevel :execute)
                              (export ',name))
@@ -206,8 +223,11 @@ type)...), such as (\"SDL_RenderLine\" sdl::render-line sdl:bool (renderer :poin
 ;;; depends on its type.
 
 (defmacro define-parts (&rest parts)
-  "Functions that read a C struct through a pointer. Each entry is (name type byte
-documentation)."
+  "Define and export functions that each read one part of a C struct through a pointer.
+
+Each entry in PARTS is (name type byte documentation). TYPE is CFFI's, and BYTE is where the
+part starts in the struct. The function takes the pointer and returns the part. SDL's own
+header files say where everything is."
   `(progn ,@(loop for (name type byte documentation) in parts
                   collect `(eval-when (:compile-toplevel :load-toplevel :execute)
                              (export ',name))

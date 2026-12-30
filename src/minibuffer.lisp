@@ -3,46 +3,95 @@
 (in-package :seance)
 
 (defstruct minibuffer
+  "A prompt in the bottom bar, with what you've typed so far. ASK opens one.
+
+It's named after the one in Emacs. *MINIBUFFER* is the prompt that's open in the current
+window. Its slots, except for the text and which choice is selected, are what you can give
+to ASK."
   prompt
   (text "")
-  on-submit        ; called with the text, or with the chosen candidate
-  candidates       ; NIL, or a function from the text to a list of choices
-  (describe #'princ-to-string)          ; how to show a choice
+  on-submit
+  candidates
+  (describe #'princ-to-string)
   (selected 0)
-  history          ; a symbol whose value is a list of earlier answers
+  history
   (history-index -1)
-  on-select        ; NIL, or called with each choice you move to
-  on-cancel)       ; NIL, or called if the prompt closes without an answer
+  on-select
+  on-cancel)
 
-(defvar *candidate-rows* 12 "How many choices to show at once.")
+(document-slots minibuffer
+  prompt "The text in front of what you type."
+  text "What's been typed so far."
+  on-submit "The function to call with the answer: the text, or the choice from the list."
+  candidates "NIL, or a function from the text to the list of what there is to choose from."
+  describe "A function from a choice to the text that shows it in the list."
+  selected "Which choice is selected, counting from 0."
+  history "NIL, or a symbol whose value is a list of earlier answers, the newest first."
+  history-index "Which earlier answer is shown, counting from 0, or -1 for none."
+  on-select "NIL, or a function to call with each choice you move to."
+  on-cancel "NIL, or a function to call if the prompt closes without an answer.")
+
+(defvar *candidate-rows* 12
+  "How many choices a prompt shows at once, above the bottom bar.
+
+If there are more, the list scrolls as you move through it.")
 
 (defun ask (prompt on-submit &rest options)
-  "Ask for a line of text, then call ON-SUBMIT with it. It returns right away.
-OPTIONS are the other slots of a MINIBUFFER: :candidates, :describe, :history."
+  "Ask for a line of text in the bottom bar, and call ON-SUBMIT with it.
+
+It returns right away, before there's an answer. PROMPT is the text in front. With Escape,
+ON-SUBMIT isn't called. If another prompt is open, that one is canceled.
+
+OPTIONS make it a choice from a list, or do more:
+  :candidates  a function from the text to the list of what fits, of any kind of object
+  :describe    a function from a choice to the line that shows it
+  :history     a quoted variable that keeps earlier answers, for the up arrow
+  :on-select   a function to call with each choice as you move to it
+  :on-cancel   a function to call if there's no answer
+
+With :CANDIDATES, ON-SUBMIT gets the choice itself, and not its text:
+  (ask \"Go to: \" 'show-terminal :candidates 'matching-buffers :describe 'buffer-line)"
   (cancel-minibuffer)
   (setf *minibuffer* (apply #'make-minibuffer :prompt prompt :on-submit on-submit options))
   nil)
 
 (defun current-candidates ()
+  "What there is to choose from for the text that's typed now, as a list.
+
+It asks the prompt's :CANDIDATES function each time, so that should be quick: it's called on
+every frame. It's NIL if the prompt is one for plain text. There has to be a prompt open."
   (when (minibuffer-candidates *minibuffer*)
     (funcall (minibuffer-candidates *minibuffer*) (minibuffer-text *minibuffer*))))
 
 (defun selected-candidate ()
+  "The choice that Return would take now, or NIL if nothing fits the text.
+
+It's the one that's drawn in the selection's color."
   (nth (minibuffer-selected *minibuffer*) (current-candidates)))
 
 (defun cancel-minibuffer ()
-  "Close the prompt, if there is one, without an answer."
+  "Close the prompt of the current window without an answer.
+
+Its :ON-CANCEL function is called, if it has one. It does nothing if no prompt is open."
   (let ((prompt *minibuffer*))
     (setf *minibuffer* nil)
     (when (and prompt (minibuffer-on-cancel prompt))
       (reporting-errors ("Error") (funcall (minibuffer-on-cancel prompt))))))
 
 (defun minibuffer-insert (text)
+  "Add TEXT to the end of what's typed in the prompt.
+
+A newline becomes a space, since there's only one line. The first choice is selected again,
+because the list changes."
   (setf (minibuffer-text *minibuffer*)
         (concatenate 'string (minibuffer-text *minibuffer*) (substitute #\Space #\Newline text))
         (minibuffer-selected *minibuffer*) 0))
 
 (defun minibuffer-submit ()
+  "Answer the prompt with what's typed or selected, as Return does.
+
+The prompt closes first, so that the function that gets the answer can ask something else.
+If there's a list and nothing fits, it closes without an answer and says so."
   (let* ((prompt *minibuffer*)
          (text (minibuffer-text prompt))
          (answer (if (minibuffer-candidates prompt) (selected-candidate) text)))
@@ -55,7 +104,10 @@ OPTIONS are the other slots of a MINIBUFFER: :candidates, :describe, :history."
              (message "No match")))))
 
 (defun minibuffer-move (amount)
-  "Move through the choices, or through earlier answers."
+  "Move AMOUNT choices down in the list of the open prompt. Negative goes up.
+
+It stops at both ends. A prompt without a list, but with a :HISTORY, goes through earlier
+answers instead, and then up is to an older one."
   (let ((prompt *minibuffer*))
     (cond ((minibuffer-candidates prompt)
            (setf (minibuffer-selected prompt)
@@ -72,7 +124,12 @@ OPTIONS are the other slots of a MINIBUFFER: :candidates, :describe, :history."
                        (nth (minibuffer-history-index prompt) history))))))))
 
 (defun minibuffer-key (key text)
-  "Handle a key while a prompt is open."
+  "Handle KEY while a prompt is open.
+
+TEXT is what the key types, or NIL. Return answers, Escape and Ctrl-G cancel, Backspace
+takes away a character and Ctrl-U all of them. The arrows, Ctrl-P, Ctrl-N and Tab move
+through the list. The key for PASTE pastes here. Any other key adds its text, if it has any.
+HANDLE-KEY sends every key here, so none of the usual keys work until the prompt closes."
   (let* ((prompt *minibuffer*)
          (old (minibuffer-text *minibuffer*))
          (on-select (minibuffer-on-select prompt))
@@ -94,6 +151,9 @@ OPTIONS are the other slots of a MINIBUFFER: :candidates, :describe, :history."
           (reporting-errors ("Error") (funcall on-select choice)))))))
 
 (defun draw-minibuffer ()
+  "Draw the open prompt in the bottom bar, and its list above that.
+
+If the line is too long for the window, you see the end of it. DRAW-BAR calls this."
   (let* ((prompt *minibuffer*)
          (line (concatenate 'string (minibuffer-prompt prompt) (minibuffer-text prompt)))
          ;; Keep the end of a long line in view.
@@ -106,6 +166,10 @@ OPTIONS are the other slots of a MINIBUFFER: :candidates, :describe, :history."
     (draw-candidates)))
 
 (defun draw-candidates ()
+  "Draw the choices of the open prompt above the bottom bar, *CANDIDATE-ROWS* at most.
+
+The selected one is always among them. Each is drawn as the prompt's :DESCRIBE function says
+it. It draws nothing if there are none."
   (let* ((choices (current-candidates))
          (selected (minibuffer-selected *minibuffer*))
          (first (max 0 (- selected (1- *candidate-rows*))))

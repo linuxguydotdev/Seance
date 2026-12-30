@@ -4,11 +4,17 @@
 (in-package :seance)
 
 (defun buffer-named (name)
-  "The terminal called NAME, or NIL: (show-terminal (buffer-named \"logs\"))"
+  "The terminal called NAME, or NIL if there's none.
+
+Capitals don't matter. A buffer has the name of its shell at first, and RENAME-BUFFER gives
+it another. Show it with:
+  (show-terminal (buffer-named \"logs\"))"
   (find name *terminals* :key #'terminal-name :test #'string-equal))
 
 (defun short-folder (folder)
-  "FOLDER with ~ for your home folder."
+  "FOLDER, a string, with ~ in place of your home folder.
+
+A folder that isn't in there comes back as it is."
   (let ((home (string-right-trim "/" (user-file ""))))
     (if (and (eql 0 (search home folder))
              (char= #\/ (char (concatenate 'string folder "/") (length home))))
@@ -16,7 +22,10 @@
         folder)))
 
 (defun buffer-details (terminal)
-  "What a buffer's shell is running, and where, and the title that set."
+  "What the shell of TERMINAL is running, in which folder, and the title that set, as one line.
+
+It starts with \"ended\" if its shell was ended. SWITCH-BUFFER shows this and also searches in
+it, so you can find a buffer by any of these."
   (let ((shell (terminal-shell terminal)))
     (format nil "~:[~;ended  ~]~@[~A  ~]~@[~A  ~]~A" (terminal-ended terminal)
             (when shell (shell-program shell))
@@ -24,7 +33,10 @@
             (terminal-title terminal))))
 
 (defun buffer-line (terminal)
-  "How a buffer is listed when you switch."
+  "How SWITCH-BUFFER lists TERMINAL, as a string.
+
+It has the name, whether it's here or shown in another pane or window, and the
+BUFFER-DETAILS."
   (format nil "~16A ~6A ~A" (terminal-name terminal)
           (cond ((eq terminal *terminal*) "here")
                 ((terminal-shown-p terminal) "shown")
@@ -32,8 +44,10 @@
           (buffer-details terminal)))
 
 (defun matching-buffers (text)
-  "Buffers with every word of TEXT in their name, program, folder or title. The last
-one you used is first. Those whose shell ended are near the end, and the current one is last."
+  "The buffers that have every word of TEXT in their name, program, folder or title.
+
+The one you used last is first. Those whose shell was ended are near the end, and the
+current one is last. With \"\" it's all of them."
   (let ((words (split-words text)))
     (remove-if-not (lambda (terminal)
                      (contains-words-p words (format nil "~A ~A" (terminal-name terminal)
@@ -70,8 +84,11 @@ or one without a shell, and SHOW-TERMINAL puts it in a pane."
                                 :lines (terminal-lines *terminal*))))
 
 (defun step-buffer (amount)
-  "Show the buffer AMOUNT places further, skipping those in the tab's other panes and those
-whose shell ended."
+  "Show the buffer that's AMOUNT places further in this pane. Negative goes back.
+
+The order is that of *TERMINALS*, and it goes around at the ends. It skips buffers in the
+tab's other panes, and those whose shell was ended. If that leaves none, it says so.
+NEXT-BUFFER and PREVIOUS-BUFFER call this."
   (let ((choices (remove-if (lambda (terminal)
                               (and (not (eq terminal *terminal*))
                                    (or (terminal-ended terminal)

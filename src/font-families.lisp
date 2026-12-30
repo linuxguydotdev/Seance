@@ -4,29 +4,46 @@
 (in-package :seance)
 
 (defstruct font-face
-  "One style of a font, such as Menlo Bold."
-  family                   ; NIL for a file that isn't installed
-  style                    ; such as "Bold Italic"
-  full-name                ; what other programs may call it, or NIL. It can be shorter.
-  file
-  number                   ; its place in FILE, which can hold several. NIL if it isn't known.
-  (weight 400)             ; 400 is regular and 700 is bold
-  (width 0)                ; 0 is normal, and a condensed one is less
-  italic
-  fixed-width)             ; whether every character is as wide as the others
+  "One style of a font, such as Menlo Bold, and where its file is.
+
+INSTALLED-FONTS makes one for every font on this computer, and NAMED-FACE finds the one that
+a setting such as *FONT* means. An OPEN-FONT is a face that's been opened at the current
+size."
+  family style full-name file number
+  (weight 400)
+  (width 0)
+  italic fixed-width)
+
+(document-slots font-face
+  family "The name of its family, such as \"Menlo\", or NIL for a file that isn't installed."
+  style "The name of its style, such as \"Bold Italic\"."
+  full-name "What other programs may call it, or NIL. It can be a shorter name."
+  file "The full name of the file it's in, as a string."
+  number "Its place in the file, or NIL if it isn't known. See FACE-NUMBER."
+  weight "How heavy it is: 400 is regular and 700 is bold."
+  width "How wide it is: 0 is normal, and a condensed one is less."
+  italic "Whether it's italic."
+  fixed-width "Whether every character is as wide as the others.")
 
 (defvar *installed-fonts* '()
-  "A FONT-FACE for every font that INSTALLED-FONTS found.")
+  "The FONT-FACEs that INSTALLED-FONTS found, or an empty list if it hasn't looked yet.
+
+It's kept because looking is slow. (installed-fonts :again t) fills it again.")
 
 (defun installed-fonts (&key again)
-  "A FONT-FACE for every installed font. It only looks the first time, unless AGAIN is true."
+  "A list with a FONT-FACE for every font that's installed on this computer.
+
+It only looks the first time and keeps the answer in *INSTALLED-FONTS*, unless AGAIN is
+true. On Linux it leaves out fonts that Seance can't draw, such as bitmaps and color emoji."
   (when (or again (null *installed-fonts*))
     (setf *installed-fonts* (read-installed-fonts)))
   *installed-fonts*)
 
 (defun font-families ()
-  "The installed fonts as a list of (family face ...), in alphabetical order, but those with a
-fixed width first."
+  "The installed fonts by family, as a list of (family face ...).
+
+Families with a fixed width come first, since those suit a terminal, and each group is in
+alphabetical order. SEARCH-FONTS shows this list."
   (let ((families (make-hash-table :test 'equalp)))
     (dolist (face (installed-fonts))
       (push face (gethash (font-face-family face) families)))
@@ -38,11 +55,18 @@ fixed width first."
             #'before-p))))
 
 (defun fixed-width-family-p (family)
-  "Whether FAMILY, one of FONT-FAMILIES, suits a terminal."
+  "Whether every character in FAMILY is as wide as the others, as a terminal needs.
+
+FAMILY is one of FONT-FAMILIES. It's enough if one of its faces says so, because some fonts
+only say it for one style."
   (and (some #'font-face-fixed-width (rest family)) t))
 
 (defun best-face (faces &key (weight 400) (width 0) italic)
-  "The one of FACES that's closest to what's asked for. ITALIC matters most, then WIDTH."
+  "The one of FACES that's closest to what's asked for, or NIL if FACES is empty.
+
+WEIGHT is a number, 400 for regular and 700 for bold. WIDTH is 0 for normal and less for
+condensed. ITALIC is true or false. Whether it's italic matters most, then the width, and
+then the weight."
   (flet ((badness (face)
            (+ (if (eq (and (font-face-italic face) t) (and italic t)) 0 100000)
               (* 10000 (abs (- (font-face-width face) width)))
@@ -52,11 +76,17 @@ fixed width first."
         (when (or (null best) (< (badness face) (badness best))) (setf best face))))))
 
 (defun ends-with-style-p (name face)
-  "Whether NAME ends with the name of FACE's style."
+  "Whether NAME ends with the name of FACE's style, as \"Menlo Bold\" does, in any case.
+
+It's how INSTALLED-FACE knows that a name asks for one style and not for a whole family."
   (uiop:string-suffix-p (string-downcase name) (string-downcase (font-face-style face))))
 
 (defun face-by-short-name (name)
-  "The face that NAME means, if it's the short name of a family and then a style. NIL if not."
+  "The face that NAME means if it's a short name for a family and then a style, or NIL.
+
+Fonts can have a shorter full name: that of MonaspiceRn Nerd Font Mono is \"MonaspiceRn NFM\".
+Then \"MonaspiceRn NFM Bold\" also works, although no font says it's called that.
+INSTALLED-FACE tries this last."
   ;; The full name of a regular style is often just a short name for the family:
   ;; "MonaspiceRn NFM" is MonaspiceRn Nerd Font Mono.
   (dolist (face (installed-fonts))
@@ -72,9 +102,11 @@ fixed width first."
           (when found (return found)))))))
 
 (defun installed-face (name)
-  "The face that NAME means: a family, such as \"Menlo\", or a family and a style, such as
-\"Menlo Bold\", or a font's full name. The second value is true if it had a style. NIL if it
-isn't installed."
+  "The FONT-FACE that NAME means, or NIL if it isn't installed.
+
+NAME can be a family, such as \"Menlo\", a family and a style, such as \"Menlo Bold\", or a
+font's full name, in any case. For a family it's the regular style. The second value is true
+if NAME says which style it wants."
   (flet ((faces-called (function)
            (remove-if-not (lambda (face) (string-equal name (funcall function face)))
                           (installed-fonts))))
@@ -90,15 +122,20 @@ isn't installed."
             (values face (and face (ends-with-style-p name face))))))))
 
 (defun font-file-p (name)
-  "Whether NAME is a font file, and not a family."
+  "Whether NAME means a font file, and not the name of a family.
+
+That's so if it's a pathname, has a slash in it, or ends in .ttf, .otf, .ttc or .otc. It
+doesn't look whether the file is there."
   (or (pathnamep name)
       (find #\/ name)
       (member (string-downcase (subseq name (1+ (or (position #\. name :from-end t) -1))))
               '("ttf" "otf" "ttc" "otc") :test #'string=)))
 
 (defun full-font-file (name)
-  "The full name of the font file NAME, or NIL if it isn't there. A string is taken as it is,
-because [ and * mean something in Lisp's file names, and some fonts have a [ in theirs."
+  "The full name of the font file NAME as a string, or NIL if it isn't there.
+
+NAME can start with ~/ for your home folder. A string is taken as it is, because [ and *
+mean something in Lisp's file names, and some fonts have a [ in theirs."
   (let ((file (cond ((pathnamep name) name)
                     ((eql 0 (search "~/" name))
                      (concatenate 'string (sb-ext:native-namestring (user-homedir-pathname))
@@ -109,8 +146,13 @@ because [ and * mean something in Lisp's file names, and some fonts have a [ in 
       (sb-ext:native-namestring (merge-pathnames file)))))
 
 (defun named-face (name)
-  "The FONT-FACE for NAME, a font file or what INSTALLED-FACE takes. The second value is true
-if NAME says which style it wants, as a file does. An error if there's none."
+  "The FONT-FACE for NAME, which is anything that *FONT* can be.
+
+For a font file it's the first font in there. Otherwise it's what INSTALLED-FACE finds, and
+if that's nothing, it looks once more in case the font was installed just now. The second
+value is true if NAME says which style it wants, as a file does.
+
+It's an error if there's no such font, with a message that names SEARCH-FONTS."
   (if (font-file-p name)
       (let ((file (or (full-font-file name) (error "There's no font file ~A" name))))
         (values (make-font-face :file file :number 0) t))
@@ -122,8 +164,11 @@ if NAME says which style it wants, as a file does. An error if there's none."
                            (where-is 'execute-command)))))
 
 (defun sibling-face (face &key weight italic)
-  "The face of FACE's family that's closest to WEIGHT, which is FACE's own if it's NIL, and
-ITALIC or not. That's FACE itself if it isn't installed."
+  "The face in the same family as FACE that's closest to WEIGHT, and ITALIC or not.
+
+It's how one setting gives bold and italic text their fonts. If WEIGHT is NIL, it's FACE's
+own weight. The width stays the same if it can. If FACE comes from a file that isn't
+installed, nothing is known about its family, so it returns FACE itself."
   (let ((known (if (font-face-family face)
                    face
                    (find (font-face-file face) (installed-fonts)
@@ -141,10 +186,15 @@ ITALIC or not. That's FACE itself if it isn't installed."
 (defvar *weight-names*
   '(:thin 100 :extra-light 200 :light 300 :regular 400 :medium 500 :semi-bold 600 :bold 700
     :extra-bold 800 :black 900)
-  "Names for weights, for *FONT-WEIGHT* and the others.")
+  "Names for how heavy a font is, each followed by its number, from :THIN to :BLACK.
+
+*FONT-WEIGHT*, *BOLD-WEIGHT* and *ITALIC-WEIGHT* can be one of these or a number. 400 is
+regular and 700 is bold, as in web pages.")
 
 (defun weight-number (weight)
-  "WEIGHT as a number. It can be one already, or one of *WEIGHT-NAMES*."
+  "WEIGHT as a number. It can be one already, or one of *WEIGHT-NAMES*.
+
+It's an error if it's anything else, with a message that lists the names."
   (if (realp weight)
       weight
       (or (getf *weight-names* weight)
@@ -152,8 +202,11 @@ ITALIC or not. That's FACE itself if it isn't installed."
                  weight (loop for name in *weight-names* by #'cddr collect name)))))
 
 (defun convert-weight (weight table)
-  "A system's own WEIGHT as one of our numbers. TABLE has what it calls 100, 200 and so on. A
-weight between two of those is between them here too, to the nearest 10."
+  "A system's own WEIGHT as one of our numbers, from 100 to 900.
+
+TABLE is a list of what that system calls 100, 200 and so on. A weight between two of those
+is between them here too, to the nearest 10. One that's off either end becomes 100 or the
+last."
   (loop for (low high) on table
         for number from 100 by 100
         when (or (null high) (<= weight low)) return number
@@ -165,21 +218,29 @@ weight between two of those is between them here too, to the nearest 10."
 
 #+darwin
 (defun default-font ()
-  "The font to use until init.lisp picks one."
+  "The font that *FONT* starts as, before init.lisp picks one.
+
+On a Mac it's the first of a few files that's there: Terminess, a Nerd Font, if it's in your
+own fonts folder, and otherwise one that comes with macOS."
   (find-if #'probe-file (list (user-file "Library/Fonts/TerminessNerdFontMono-Regular.ttf")
                               "/System/Library/Fonts/SFNSMono.ttf"
                               "/System/Library/Fonts/Monaco.ttf")))
 
 #+darwin
 (defun default-fallback-fonts ()
-  "Fonts with many characters that others don't have."
+  "The fonts that *FALLBACK-FONTS* starts as.
+
+On a Mac those are two files that come with macOS and have many characters which others
+don't. One that isn't there is left out."
   (remove-if-not #'probe-file '("/System/Library/Fonts/Apple Symbols.ttf"
                                 "/System/Library/Fonts/Supplemental/Arial Unicode.ttf")))
 
 #+darwin
 (defun core-text-keys ()
-  "The names of the keys that CORE-TEXT-FACE uses, each with the key itself, which Core Text
-has as a variable. Finding one is slow, so do it once for all fonts."
+  "The names of the keys that CORE-TEXT-FACE uses, each with the key itself.
+
+Core Text has every key as a variable in its library. Finding one is slow, so
+READ-INSTALLED-FONTS calls this once for all fonts."
   (loop for name in '("kCTFontFamilyNameAttribute" "kCTFontStyleNameAttribute"
                       "kCTFontDisplayNameAttribute"
                       "kCTFontURLAttribute" "kCTFontTraitsAttribute" "kCTFontSymbolicTrait"
@@ -188,7 +249,11 @@ has as a variable. Finding one is slow, so do it once for all fonts."
 
 #+darwin
 (defun core-text-string (function object &rest arguments)
-  "The text that FUNCTION writes into a buffer for OBJECT. NIL if OBJECT is a null pointer."
+  "The text that FUNCTION writes into a buffer for OBJECT, or NIL if there's none.
+
+FUNCTION gets OBJECT, a pointer to the buffer, the size of that and then ARGUMENTS, and
+returns whether it worked. OBJECT can be a null pointer, and then this returns NIL without
+calling it."
   (unless (cffi:null-pointer-p object)
     (cffi:with-foreign-pointer (buffer 4096 size)
       (when (apply function object buffer size arguments)
@@ -196,8 +261,11 @@ has as a variable. Finding one is slow, so do it once for all fonts."
 
 #+darwin
 (defun core-text-face (descriptor keys)
-  "The FONT-FACE for DESCRIPTOR, Core Text's description of a font. NIL if it isn't in a file.
-KEYS are the CORE-TEXT-KEYS. The weight is still Core Text's: see CONVERT-CORE-TEXT-WEIGHTS."
+  "The FONT-FACE for DESCRIPTOR, Core Text's description of a font.
+
+It's NIL if the font isn't in a file, or if it's one that macOS keeps to itself. KEYS are
+the CORE-TEXT-KEYS. The weight is still Core Text's own number, which
+CONVERT-CORE-TEXT-WEIGHTS changes afterwards for all fonts together."
   (labels ((key (name)
              (rest (assoc name keys :test #'string=)))
            (call-with-attribute (name function)
@@ -247,7 +315,11 @@ KEYS are the CORE-TEXT-KEYS. The weight is still Core Text's: see CONVERT-CORE-T
               :italic (logbitp 0 bits) :fixed-width (logbitp 10 bits)))))))))
 
 (defun convert-core-text-weights (faces)
-  "Give FACES, which have Core Text's weights, ours. Returns FACES."
+  "Change the weights of FACES from Core Text's numbers to ours, and return FACES.
+
+It needs all faces of a family at once. Apple's own fonts use a different scale than
+everyone else's, and the weights in a family are what tells which one it is.
+READ-INSTALLED-FONTS calls this."
   ;; Apple's own fonts and everyone else's have different scales: -0.4 is light in one, and
   ;; extra light in the other. Apple's can also be installed by hand, such as SF Mono, but
   ;; then its family has some weight that isn't on the other scale.
@@ -267,7 +339,9 @@ KEYS are the CORE-TEXT-KEYS. The weight is still Core Text's: see CONVERT-CORE-T
 
 #+darwin
 (defun read-installed-fonts ()
-  "Ask macOS for a FONT-FACE for every installed font."
+  "Ask macOS for a FONT-FACE for every installed font.
+
+This is the slow part of INSTALLED-FONTS, which keeps the answer, so call that instead."
   ;; Sly's thread has floating-point traps on, which C code doesn't expect.
   (sb-int:with-float-traps-masked (:invalid :divide-by-zero :overflow :underflow :inexact)
     (let* ((collection (cffi:foreign-funcall "CTFontCollectionCreateFromAvailableFonts"
@@ -293,12 +367,18 @@ KEYS are the CORE-TEXT-KEYS. The weight is still Core Text's: see CONVERT-CORE-T
 
 #-darwin
 (defun fontconfig-lines (program &rest arguments)
-  "What fontconfig's PROGRAM prints, as a list of lines."
+  "What a PROGRAM of fontconfig's prints when it's run with ARGUMENTS, as a list of lines.
+
+Fontconfig is what knows the fonts on Linux, and PROGRAM is \"fc-list\" or \"fc-match\". It's an
+error if that isn't installed or fails."
   (uiop:run-program (cons program arguments) :output :lines :external-format :utf-8))
 
 #-darwin
 (defun default-font ()
-  "The font to use until init.lisp picks one: the system's choice for terminals."
+  "The font that *FONT* starts as, before init.lisp picks one.
+
+On Linux it's the family that the system uses for terminals and code. If Seance can't draw
+that one, it's the first of FONT-FAMILIES. It's an error if there are no fonts at all."
   (let ((family (first (fontconfig-lines "fc-match" "--format" "%{family[0]}\\n"
                                          "monospace"))))
     (if (and family (installed-face family))
@@ -308,7 +388,10 @@ KEYS are the CORE-TEXT-KEYS. The weight is still Core Text's: see CONVERT-CORE-T
 
 #-darwin
 (defun default-fallback-fonts ()
-  "Families with characters that the ones before them don't have."
+  "The fonts that *FALLBACK-FONTS* starts as.
+
+On Linux those are the families that the system itself would try for a character, in its
+order, and 20 at most."
   (let ((families (remove-if-not #'installed-face
                                  (remove-duplicates
                                   (fontconfig-lines "fc-match" "--sort" "--format"
@@ -318,7 +401,11 @@ KEYS are the CORE-TEXT-KEYS. The weight is still Core Text's: see CONVERT-CORE-T
 
 #-darwin
 (defun read-installed-fonts ()
-  "Ask fontconfig for a FONT-FACE for every installed font that Seance can draw."
+  "Ask fontconfig for a FONT-FACE for every installed font that Seance can draw.
+
+That leaves out bitmaps, color emoji, and the entry for a variable font as a whole, since
+each of its styles has one too. This is the slow part of INSTALLED-FONTS, which keeps the
+answer, so call that instead."
   (loop for line in (fontconfig-lines
                      "fc-list" "--format"
                      (format nil "~{%{~A}~^\\t~}\\n"

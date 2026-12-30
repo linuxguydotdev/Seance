@@ -140,10 +140,13 @@ WITH-PREFIXES also lists the keys that others follow, as (keys . keymap)."
       (sb-mop:finalize-inheritance class)
       (format nil "~{~A~^~%~}"
               (loop for slot in (sb-mop:class-slots class)
-                    collect (format nil "~(~A~)~@[: ~A~]" (sb-mop:slot-definition-name slot)
-                                    ;; Slots of a DEFSTRUCT can't have any.
-                                    (when (typep class 'standard-class)
-                                      (documentation slot t))))))))
+                    for name = (sb-mop:slot-definition-name slot)
+                    collect (format nil "~(~A~)~@[: ~A~]" name
+                                    (if (typep class 'standard-class)
+                                        (documentation slot t)
+                                        ;; DOCUMENT-SLOTS puts it there.
+                                        (documentation (slot-reader symbol name)
+                                                       'function))))))))
 
 (defun indent (text)
   "TEXT with two spaces before each line."
