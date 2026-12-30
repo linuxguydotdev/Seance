@@ -187,7 +187,7 @@ the update doesn't happen. FETCH-UPDATE calls this."
     (unless start (error "This Seance isn't signed, so it can't tell if the new one is real"))
     (run-tool "/usr/bin/codesign" "--verify" "--deep" "--strict"
               "-R" (format nil "=~A" (subseq signature (+ start 3))) app)
-    (unless (equal build (run-tool "/usr/bin/plutil" "-extract" "CFBundleVersion" "raw" "-o" "-"
+    (unless (equal build (run-tool "/usr/libexec/PlistBuddy" "-c" "Print :CFBundleVersion"
                                    (format nil "~A/Contents/Info.plist" app)))
       (error "The download isn't build ~A" build))))
 

@@ -8,7 +8,8 @@
 # The results are build/Seance.app and build/Seance-VERSION.zip. The version is
 # the one in seance.asd, and the build number is the time of the last commit, which
 # is how UPDATE-SEANCE knows what's newer. build/latest.txt has both.
-# The app holds SBCL and every library it needs.
+# The app holds SBCL and every library it needs, from mac-parts.sh, so that it runs on
+# older versions of macOS than this Mac's.
 #
 # Env: SEANCE_SIGN_IDENTITY   signing identity (SHA-1 or name); default: your only
 #                             "Developer ID Application" identity
@@ -23,6 +24,7 @@ cd "$(dirname "$0")/.."
 
 NAME=Seance
 BUNDLE_ID=com.iknowbashfu.Seance
+MACOS=11.0 # the oldest macOS it runs on, which is the first for Apple Silicon
 if [[ -n "${SEANCE_NOTARY_KEY:-}" ]]; then
   NOTARY_LOGIN=(--key "$SEANCE_NOTARY_KEY" --key-id "${SEANCE_NOTARY_KEY_ID:-}"
                 --issuer "${SEANCE_NOTARY_ISSUER_ID:-}")
@@ -37,7 +39,7 @@ for a in "$@"; do
   case "$a" in
     --no-notarize) NOTARIZE=0 ;;
     --install) INSTALL=1 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "unknown option: $a (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -69,9 +71,14 @@ step "Building $NAME $VERSION build $BUILD"
 rm -rf "$APP" "$ZIP" build/latest.txt
 mkdir -p "$C/MacOS" "$C/Frameworks" "$C/Resources/src" "$C/lib/sbcl"
 
-SBCL=$(sbcl --noinform --non-interactive --no-userinit --no-sysinit \
-            --eval '(write-string (namestring (truename sb-ext:*runtime-pathname*)))')
-file -b "$SBCL" | grep -q Mach-O || die "$SBCL isn't SBCL's runtime"
+PARTS=$(scripts/mac-parts.sh "$MACOS")
+SBCL=$PARTS/bin/sbcl
+unset SBCL_HOME
+# For C that's compiled on the way.
+export MACOSX_DEPLOYMENT_TARGET=$MACOS
+# What this SBCL compiles is kept apart from what the installed one did.
+export XDG_CACHE_HOME=$PARTS/cache
+export LIBGHOSTTY_VT=$PARTS/libghostty-vt.1.dylib # load.lisp and cl-libghostty use this
 
 # The program is SBCL's runtime under our name, plus a core file: all of Seance,
 # compiled. The runtime looks for the core in ../lib/sbcl. (A core glued to the
@@ -79,14 +86,13 @@ file -b "$SBCL" | grep -q Mach-O || die "$SBCL isn't SBCL's runtime"
 # The extra modules are ones Sly asks for, which the app has no SBCL_HOME to load from.
 # Without --no-userinit and --no-sysinit, this computer's ~/.sbclrc would become part of the
 # app, for everyone who runs it. The app loads the one of whoever runs it when it starts.
-sbcl --noinform --non-interactive --no-userinit --no-sysinit --load load.lisp \
+"$SBCL" --noinform --non-interactive --no-userinit --no-sysinit --load load.lisp \
   --eval '(mapc (function require) (list :sb-cltl2 :sb-introspect :sb-posix :sb-bsd-sockets :sb-sprof))' \
   --eval "(setf seance::*build* \"$BUILD\")" \
   --eval "(seance::save-app \"$C/lib/sbcl/sbcl.core\")" >"$WORK/lisp.log" 2>&1 ||
   { tail -40 "$WORK/lisp.log" >&2; die "Lisp couldn't save the app"; }
 cp "$SBCL" "$C/MacOS/$NAME"
-cp -L "$(brew --prefix sdl3)/lib/libSDL3.0.dylib" "$(brew --prefix sdl3_ttf)/lib/libSDL3_ttf.0.dylib" \
-      vendor/cl-libghostty/libghostty-vt.1.dylib "$C/Frameworks/"
+cp "$PARTS/libSDL3.0.dylib" "$PARTS/libSDL3_ttf.0.dylib" "$LIBGHOSTTY_VT" "$C/Frameworks/"
 cp src/*.lisp "$C/Resources/src/"
 cp init.lisp "$C/Resources/"
 chmod -R u+w "$APP"
@@ -94,40 +100,15 @@ chmod -R u+w "$APP"
 chmod a-w "$C/Resources/src/"*.lisp
 chmod 755 "$C/MacOS/$NAME"
 
-# Bring along whatever those load from Homebrew, and point them at the copies. Some name
-# a neighbor as @rpath/..., which is also what a library calls itself, so leave that out.
-homebrew_deps() {
-  otool -L "$1" | awk 'NR > 1 {print $1}' | grep -E '^(/opt/homebrew|/usr/local|@rpath)/' |
-    grep -vxF -e "$(otool -D "$1" | tail -n +2)" || true
-}
-bundle_deps() {
-  local lib base from
-  for lib in $(homebrew_deps "$1"); do
-    base=$(basename "$lib")
-    if [[ ! -f "$C/Frameworks/$base" ]]; then
-      from=$lib
-      if [[ $lib == @rpath/* ]]; then from=$(brew --prefix)/lib/$base; fi
-      [[ -f "$from" ]] || die "$1 needs $lib, and $from isn't there"
-      cp -L "$from" "$C/Frameworks/$base"
-      chmod u+w "$C/Frameworks/$base"
-      install_name_tool -id "@rpath/$base" "$C/Frameworks/$base" 2>/dev/null
-      bundle_deps "$C/Frameworks/$base"
-    fi
-    install_name_tool -change "$lib" "@executable_path/../Frameworks/$base" "$1" 2>/dev/null
-  done
-}
-for base in libSDL3.0.dylib libSDL3_ttf.0.dylib; do
-  install_name_tool -id "@rpath/$base" "$C/Frameworks/$base" 2>/dev/null
-done
-for f in "$C/MacOS/$NAME" "$C/Frameworks/"*.dylib; do bundle_deps "$f"; done
+# Nothing may need a newer macOS, or a library that other Macs don't have.
 for f in "$C/MacOS/$NAME" "$C/Frameworks/"*.dylib; do
-  [[ -z "$(homebrew_deps "$f")" ]] || die "$f still needs $(homebrew_deps "$f")"
+  needs=$(otool -l "$f" | awk '/LC_BUILD_VERSION/ {b=1} b && /minos/ && !v {v=$2} END {print v}')
+  [[ -n "$needs" && $(printf '%s\n' "$needs" "$MACOS" | sort -V | tail -1) == "$MACOS" ]] ||
+    die "$f needs macOS ${needs:-(unknown)}, and the app is for $MACOS"
+  strangers=$(otool -L "$f" | awk 'NR > 1 {print $1}' | grep -vxF -e "$(otool -D "$f" | tail -n +2)" |
+                grep -vE '^(/usr/lib|/System/Library|@loader_path)/' || true)
+  [[ -z "$strangers" ]] || die "$f needs $strangers"
 done
-
-# The app needs the newest macOS that any of its parts was built for.
-MACOS=$(for f in "$C/MacOS/$NAME" "$C/Frameworks/"*.dylib; do
-          otool -l "$f" | awk '/LC_BUILD_VERSION/ {b=1} b && /minos/ {print $2; exit}'
-        done | sort -V | tail -1)
 
 ICONS=$WORK/icon.iconset
 mkdir "$ICONS"

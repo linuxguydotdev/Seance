@@ -247,6 +247,12 @@ no file."
   (let ((code (ignore-errors (function-lambda-expression (fdefinition name)))))
     (when code
       (destructuring-bind (arguments &rest body) (rest code)
+        ;; SBCL 2.7 adds a declaration of its own, which older ones don't have a symbol for.
+        (setf body (remove-if (lambda (form)
+                                (and (consp form) (eq 'declare (first form))
+                                     (consp (second form)) (symbolp (first (second form)))
+                                     (string= "LAMBDA-FOR-DEFUN" (first (second form)))))
+                              body))
         (let ((block (first (last body))))
           (when (and (consp block) (eq 'block (first block)))
             (setf body (append (butlast body) (cddr block)))))

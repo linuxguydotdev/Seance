@@ -32,8 +32,11 @@ scripts/build.sh
 This makes `build/Seance.app` and a zip of it to share. It's signed with your
 Developer ID and notarized by Apple, so it opens on other Macs without a warning.
 Set `SEANCE_NOTARY_PROFILE` to the name of your `notarytool` keychain profile first.
-The app holds SBCL and the libraries, so those Macs don't need Homebrew. They do need Apple Silicon and macOS 26, because
-that's what Homebrew's SBCL and SDL3 are built for.
+The app holds SBCL and the libraries, so those Macs don't need Homebrew. They do need Apple
+Silicon, and macOS 11 or later. Homebrew's SBCL and SDL3 are made for the macOS they're
+installed on, so the app has others. The first build compiles SBCL and libghostty-vt, which
+takes a few minutes, and downloads SDL3. `scripts/mac-parts.sh` does that, and says which
+versions.
 
 `--install` also copies it to `/Applications`. `--no-notarize` skips Apple, which
 takes seconds instead of minutes. The version number is in `seance.asd`, the name
@@ -608,7 +611,7 @@ on the ones above it.
 |---|---|
 | `init.lisp` | The configuration new users start with |
 | `seance`, `run.lisp`, `load.lisp` | Starting from source |
-| `scripts/build.sh`, `scripts/build-linux.sh`, `scripts/publish.sh`, `scripts/test.sh` | Building the app on a Mac and on Linux, publishing it from your own Mac, running the tests |
+| `scripts/build.sh`, `scripts/mac-parts.sh`, `scripts/build-linux.sh`, `scripts/publish.sh`, `scripts/test.sh` | Building the app on a Mac, getting its SBCL and SDL3, building on Linux, publishing it from your own Mac, running the tests |
 | `.github/workflows/app.yml`, `scripts/set-up-github-mac.sh` | Building and publishing the app at GitHub |
 | `.github/workflows/retry.yml` | Trying again when GitHub had no Mac free |
 | `tests/tests.lisp` | Checks that don't need a window |
