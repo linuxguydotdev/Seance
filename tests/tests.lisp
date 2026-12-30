@@ -254,7 +254,7 @@ It says so."
 
 (defvar *test-setting* '(1 2) "A setting for the tests.")
 (defvar *test-undocumented* nil)
-(defun test-helper (one &optional two) "Help the tests." (list one two))
+(defun test-helper (one &optional two) "Help the tests juggle." (list one two))
 (defmacro test-macro (&body body) `(progn ,@body))
 (defclass test-thing () ((part :accessor test-thing-part :documentation "Which part.")))
 
@@ -270,13 +270,13 @@ It says so."
             (null (matching-help "test-setting" :kinds '(:function)))))
 (check "an exact name comes first" (eq 'copy (first (matching-help "copy"))))
 (check "search-help looks in the documentation"
-       (and (null (matching-help "help the tests"))
-            (equal '(test-helper) (matching-help "help the tests" :documentation t))))
+       (and (null (matching-help "tests juggle"))
+            (equal '(test-helper) (matching-help "tests juggle" :documentation t))))
 (check "help covers libghostty-vt and Common Lisp too"
        (and (member 'vt:cell-text (matching-help "cell-text")) (matching-help "mapcar")))
 (check "help shows how to call a function, and its documentation"
        (let ((text (help-text 'test-helper)))
-         (and (search "(test-helper one &optional two)" text) (search "Help the tests." text))))
+         (and (search "(test-helper one &optional two)" text) (search "Help the tests juggle." text))))
 (check "help shows a variable's value now"
        (let ((*test-setting* '(3 4))) (search (format nil "Value~%  (3 4)") (help-text '*test-setting*))))
 (check "help says so when there's no documentation"
@@ -334,29 +334,49 @@ It says so."
 
 ;;; Everything has docs
 
-(defun doc-problem (name)
-  "What's wrong with how the command NAME is documented, or NIL."
-  (let* ((label (command-label name))
-         (lines (uiop:split-string (or (documentation name 'function) "") :separator '(#\Newline)))
-         (summary (first lines)))
+(defun label-problem (name)
+  "What's wrong with the label of the command NAME, or NIL."
+  (let ((label (command-label name)))
     (cond ((null label) "no label")
           ((or (> (length label) 28) (not (upper-case-p (char label 0)))
                (char= #\. (char label (1- (length label)))))
-           "a label that isn't a few words with a capital and no period")
-          ((string= summary "") "no docstring")
-          ((char/= #\. (char summary (1- (length summary))))
+           "a label that isn't a few words with a capital and no period"))))
+
+(defun doc-problem (name kind)
+  "What's wrong with how NAME is documented as a KIND, one of its HELP-KINDS, or NIL."
+  (let* ((slot (and (eq kind :function)
+                    (let ((made (sb-int:info :function :source-transform name)))
+                      (or (consp made) (slot-documentation name)))))
+         (lines (uiop:split-string (or (help-documentation name kind) "")
+                                   :separator '(#\Newline)))
+         (summary (first lines)))
+    (cond ((missing-help name kind) (format nil "no ~{~A~^ and no ~}" (missing-help name kind)))
+          ((and (eq kind :command) (label-problem name)))
+          ((string= summary "") nil)    ; MISSING-HELP says it doesn't need any
+          ((find-if (lambda (line) (> (length line) 95)) lines) "lines that are too long")
+          (slot nil)                    ; a phrase is enough for a slot
+          ((not (find (char summary (1- (length summary))) ".:"))
            "a first line that isn't a sentence")
           ((or (null (rest lines)) (string/= "" (second lines)) (null (third lines)))
-           "no more than a summary")
-          ((find-if (lambda (line) (> (length line) 95)) lines) "lines that are too long"))))
+           "no more than a summary"))))
 
-(check "every command has a label, a summary and more"
-       (let ((problems (loop for name in *commands*
-                             for problem = (unless (eql 0 (search "TEST-" (symbol-name name)))
-                                             (doc-problem name))
-                             when problem collect (format nil "~(~A~) has ~A" name problem))))
+(check "every name in Seance has a summary and more"
+       (let ((problems (loop for name in (let ((*help-packages* '(:seance))) (help-symbols))
+                             append (loop for kind in (help-kinds name)
+                                          for problem = (doc-problem name kind)
+                                          when (and problem
+                                                    ;; Not what these tests define.
+                                                    (search "/src/" (namestring
+                                                                     (or (definition-place name kind)
+                                                                         ""))))
+                                            collect (format nil "~(~A ~A~) has ~A" kind name
+                                                            problem)))))
          (format t "~{  ~A~%~}" problems)
          (null problems)))
+(check "a structure's slots have docs, in its page and on what reads them"
+       (and (search "text: What's in the cell" (help-text 'cell))
+            (search "What's in the cell" (help-text 'cell-text))
+            (handler-case (progn (slot-reader 'cell 'no-such-slot) nil) (error () t))))
 (check "find-undocumented knows what's missing"
        (and (equal '(test-bare-command :command "label" "docstring")
                    (assoc 'test-bare-command (undocumented '(:command))))

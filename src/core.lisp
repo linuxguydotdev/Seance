@@ -277,8 +277,11 @@ DEFCOMMAND adds to it, and M-x lists it. To take a command out:
   (setf *commands* (remove 'my-command *commands*))")
 
 (defun split-command-body (body)
-  "The parts of BODY, what's in a DEFCOMMAND after its arguments, as three values: the label
-and the docstring, each NIL if it isn't there, and the list of forms that are left."
+  "The parts of BODY, what's in a DEFCOMMAND after its arguments, as three values.
+
+They're the label and the docstring, each NIL if it isn't there, and the list of forms that
+are left. The label and the docstring can be in either order. A string at the very end is
+what the command returns, and not a docstring."
   (let ((label nil) (docstring nil))
     (loop for form = (first body)
           do (cond ((and (null label) (consp form) (eq :label (first form)))
@@ -501,15 +504,20 @@ label, because an old one was about the old command."
           (labels (remhash key labels)))))
 
 (defmacro define-keys (keymap &body keys-and-commands)
-  "DEFINE-KEY for several. Each key has a command's name, or an expression to evaluate
-whenever it's pressed. A :DESCRIPTION is what which-key and help show for it. A command
-has a label already, so it only needs one to say something else on this key:
+  "Bind several keys in KEYMAP. Each has a command's name, or an expression to evaluate.
+
   (define-keys *leader-map*
     \"g c\" 'git-commit
     \"g C\" 'git-commit-all :description \"Commit everything\"
     \"g s\" (send-string (format nil \"git status~%\")) :description \"Git status\")
-What's quoted, a variable, NIL, #'NAME and (lambda () ...) are bound as they are, as
-DEFINE-KEY does it. It also takes a binding that has to be worked out first."
+
+An expression is evaluated each time the key is pressed. What's quoted, a variable, NIL,
+#'NAME and (lambda () ...) are bound as they are, as DEFINE-KEY does it, and NIL unbinds the
+key.
+
+A :DESCRIPTION is what which-key and help show for the key. A command has a label already,
+so it only needs one to say something else on this key. Use DEFINE-KEY for keys that have to
+be worked out."
   (let ((map (gensym "KEYMAP")) (label (gensym "LABEL")))
     `(let ((,map ,keymap))
        ,@(loop while keys-and-commands
@@ -572,8 +580,11 @@ that's what the keys were bound to. WHERE-IS goes the other way, from a command 
         finally (return binding)))
 
 (defun binding-label (binding)
-  "The words somebody wrote to say what BINDING does, or NIL. BINDING is whatever a key can
-be bound to: a command's name, an expression, a function, or a keymap, which has a + in front."
+  "The words that somebody wrote to say what BINDING does, or NIL if nobody has.
+
+BINDING is whatever a key can be bound to: a command's name, an expression, a function, or a
+keymap, which gets a + in front. KEY-LABEL also knows about labels that belong to a single
+key."
   (typecase binding
     (null nil)
     (symbol (command-label binding))
@@ -582,8 +593,10 @@ be bound to: a command's name, an expression, a function, or a keymap, which has
     (key-action (key-action-description binding))))
 
 (defun key-label (keymap keys)
-  "The words somebody wrote to say what the sequence KEYS does in KEYMAP, or NIL. A label for
-these keys, from DEFINE-KEYS or DEFINE-KEY, comes before the one of the command."
+  "The words that somebody wrote to say what the sequence KEYS does in KEYMAP, or NIL.
+
+A label for these keys themselves, from DEFINE-KEYS or DEFINE-KEY, comes before the one of
+the command. Which-key shows this, and BINDING-TEXT has what to show instead if it's NIL."
   (let* ((words (mapcar #'canonical-key (split-words keys)))
          (map (if (rest words)
                   (key-binding keymap (format nil "~{~A~^ ~}" (butlast words)))

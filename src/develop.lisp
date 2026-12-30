@@ -3,7 +3,10 @@
 
 (in-package :seance)
 
-(defvar *lisp-history* '())
+(defvar *lisp-history* '()
+  "What you typed at EVAL-EXPRESSION, the newest first, as a list of strings.
+
+The up arrow there goes through it. It starts empty each time Seance does.")
 
 (defcommand eval-expression ()
   (:label "Evaluate Lisp")
@@ -26,17 +29,27 @@ from *LISP-HISTORY*. Definitions last until Seance quits, so put the ones to kee
 ;;; Opening source files
 
 (defvar *editor* '(#+darwin "/opt/homebrew/bin/emacsclient" #-darwin "emacsclient" "-n")
-  "The command that opens a file: a program, with its folder, and its arguments. Without a
-folder it has to be on Seance's PATH, which on a Mac is a short one. {file}
-and {line} in an argument are filled in. Without {file}, +LINE and the file go at the
-end, which is what Emacs and vi expect.")
+  "The command that opens a file: a list with a program and its arguments.
+
+In an argument, {file} and {line} are filled in. If none has {file}, +LINE and the file go
+at the end, which is what Emacs and vi expect. For VS Code:
+  (setf *editor* '(\"/usr/local/bin/code\" \"--goto\" \"{file}:{line}\"))
+
+Give the program's full name, or else it has to be on Seance's PATH, which is a short one
+for an app on a Mac. At first it's emacsclient. If it fails, *FALLBACK-EDITOR* opens the
+file.")
 
 (defvar *fallback-editor* '#+darwin ("/usr/bin/open" "-t") #-darwin ("xdg-open")
-  "Opens a file when *EDITOR* fails, such as when no Emacs server is running.")
+  "The command that opens a file when *EDITOR* fails, such as when no Emacs server is running.
+
+It's a list with a program and its arguments, and the file goes at the end. It isn't told
+the line. At first it's the system's own way to open a text file.")
 
 (defun run-editor (command &rest arguments)
-  "Run COMMAND, a program and its arguments, with more ARGUMENTS. Returns whether it
-worked, and what it printed."
+  "Run COMMAND, a list with a program and its arguments, with more ARGUMENTS after those.
+
+It waits until the program is done. Returns whether that went well, and what it printed on
+one line, or why it couldn't be run."
   (handler-case
       (let* ((output (make-string-output-stream))
              (process (sb-ext:run-program (first command) (append (rest command) arguments)
@@ -48,7 +61,9 @@ worked, and what it printed."
     (error (condition) (values nil (princ-to-string condition)))))
 
 (defun fill-in (argument file line)
-  "ARGUMENT of *EDITOR* with {file} and {line} replaced."
+  "ARGUMENT, one of *EDITOR*'s, with FILE and LINE in place of {file} and {line}.
+
+Each is replaced once. An argument without them comes back as it is."
   (flet ((put (value name text)
            (let ((start (search name text)))
              (if start
@@ -59,8 +74,11 @@ worked, and what it printed."
     (put file "{file}" (put (princ-to-string line) "{line}" argument))))
 
 (defun emacs-window-p ()
-  "Go to a window of the Emacs that *EDITOR* talks to. NIL if it has none: started as a
-daemon, Emacs opens files without showing them anywhere, and says that went well."
+  "Go to a window of the Emacs that *EDITOR* talks to, and return whether it has one.
+
+Emacs that was started as a daemon may have no window. It then opens files without showing
+them anywhere, and says that went well. So EDITOR-COMMAND asks for a new window if this is
+NIL."
   (multiple-value-bind (worked answer)
       ;; With -n it wouldn't wait for the answer.
       (run-editor (remove-if (lambda (argument)
@@ -74,7 +92,10 @@ daemon, Emacs opens files without showing them anywhere, and says that went well
     (and worked (string= answer "t"))))
 
 (defun editor-command (file line)
-  "*EDITOR* as the command that opens FILE at LINE."
+  "The command that opens FILE at LINE, as a list with a program and its arguments.
+
+It's *EDITOR* with those filled in. For emacsclient, this also makes sure that there's a
+window to see the file in, which can take a moment."
   (let ((command *editor*))
     (unless (some (lambda (argument) (search "{file}" argument)) command)
       (setf command (append command '("+{line}" "{file}"))))
@@ -85,7 +106,10 @@ daemon, Emacs opens files without showing them anywhere, and says that went well
     (mapcar (lambda (argument) (fill-in argument file line)) command)))
 
 (defun open-in-editor (file line)
-  "Open FILE at LINE, wait until that's done, and return what to say about it."
+  "Open FILE at LINE, wait until that's done, and return what to say about it.
+
+It uses *EDITOR*, and *FALLBACK-EDITOR* if that fails. EDIT-FILE does this without making
+the terminal wait."
   (let ((program (first *editor*)))
     (multiple-value-bind (worked problem) (run-editor (editor-command file line))
       (cond (worked (format nil "Opened ~A" file))
@@ -94,7 +118,10 @@ daemon, Emacs opens files without showing them anywhere, and says that went well
             (t (format nil "Couldn't open ~A: ~A" file problem))))))
 
 (defun edit-file (file &optional (line 1))
-  "Open FILE at LINE in your editor, and say in the bottom bar how that went."
+  "Open FILE at LINE in your editor, and say in the bottom bar how that went.
+
+FILE is a string or a pathname, and LINE is 1 if you leave it out. It returns right away,
+and a thread does the rest. *EDITOR* is the program that opens the file."
   (let ((file (namestring file)))
     (message "Opening ~A" file)
     ;; Emacs can take a while, and the terminal shouldn't wait for it.
@@ -106,8 +133,10 @@ daemon, Emacs opens files without showing them anywhere, and says that went well
      :name "editor")))
 
 (defun next-form-start (text position)
-  "Where the next form in TEXT starts, from POSITION on. That's after comments, and after
-forms that #+ or #- says are for another system. NIL if there are no more."
+  "Where the next form in TEXT starts, from POSITION on, or NIL if there are no more.
+
+It skips comments, and forms that #+ or #- says are for another system. For one that's for
+this system, it's where the #+ starts."
   (loop
     (let ((start (position-if-not (lambda (character)
                                     (member character '(#\Space #\Tab #\Newline #\Return #\Page)))
@@ -132,8 +161,11 @@ forms that #+ or #- says are for another system. NIL if there are no more."
               (t (return start)))))))
 
 (defun source-forms (text)
-  "The top-level forms in TEXT, which is what a Lisp file says, as a list of
-(form start end). TEXT from start to end is how the form is written."
+  "The top-level forms in TEXT, which is what a Lisp file says, as a list of (form start end).
+
+TEXT from start to end is how the form is written. IN-PACKAGE counts for the forms after it,
+as when the file is loaded. Nothing is evaluated, unless there's a #. in TEXT. It's an error
+if TEXT can't be read."
   (let ((*package* (find-package :seance)))
     (loop with position = 0
           for start = (next-form-start text position)
@@ -146,15 +178,19 @@ forms that #+ or #- says are for another system. NIL if there are no more."
                     (list form start end)))))
 
 (defun line-of-form (file index)
-  "The line where top-level form number INDEX of FILE starts."
+  "The line of FILE where its top-level form number INDEX starts.
+
+Forms count from 0, and lines from 1. It's 1 if there's no such form."
   (let* ((text (uiop:read-file-string file))
          (start (second (nth index (source-forms text)))))
     (1+ (count #\Newline text :end (or start 0)))))
 
 (defun definition-place (name &optional (kind :function))
-  "The file where NAME is defined as a KIND, one of its HELP-KINDS, the number of the
-form in it, and the file it was compiled from, which may not be here. NIL if it isn't
-from a file that's here."
+  "Where NAME is defined as a KIND, one of its HELP-KINDS, as three values, or NIL.
+
+They're the file, the number of the form in it, and the file it was compiled from, which may
+not be on this computer. It's NIL if NAME wasn't defined in a file that's here, for example
+because you evaluated it."
   (loop for type in (case kind
                       ((:variable :constant) '(:variable :constant))
                       (:type '(:class :structure :condition))
@@ -171,17 +207,22 @@ from a file that's here."
                            file)))))))
 
 (defun defines-p (form name)
-  "True if FORM looks like the definition of NAME, such as (defun name ...)."
+  "Whether FORM looks like the definition of NAME, such as (defun name ...).
+
+It only looks at the second part of FORM, which can also be a list that starts with NAME."
   (and (consp form) (consp (rest form))
        (or (eq name (second form))
            (and (consp (second form)) (eq name (first (second form))))))) ; as in DEFSTRUCT
 
 (defun source-text (name &optional (kind :function))
-  "The Lisp code that defines NAME as a KIND, one of its HELP-KINDS, as it's written in its
-file. For what you evaluated without a file it's how Lisp remembers it, without comments.
-NIL if there's neither.
+  "The Lisp code that defines NAME as a KIND, one of its HELP-KINDS, as a string, or NIL.
 
-What a macro or a DEFCLASS made has no code of its own, so this is the form that made it."
+It's as written in its file, with comments. For what you evaluated without a file, it's how
+Lisp remembers it. What a macro or a DEFCLASS made has no code of its own, so then it's the
+form that made it. Help shows this at the end of a page.
+
+It reads the file as it is now. If that changed since it was loaded, the form is looked up
+by its name."
   (multiple-value-bind (file index) (definition-place name kind)
     (if file
         ;; Another library's file, or SBCL's own, may not make sense to read from here.
@@ -199,7 +240,10 @@ What a macro or a DEFCLASS made has no code of its own, so this is the form that
           (evaluated-source-text name)))))
 
 (defun evaluated-source-text (name)
-  "The function NAME as Lisp remembers it, for one that was evaluated and not loaded."
+  "The function NAME as Lisp remembers it, for one that was evaluated and not loaded, or NIL.
+
+That's a string without comments and in Lisp's own layout. SOURCE-TEXT calls this if there's
+no file."
   (let ((code (ignore-errors (function-lambda-expression (fdefinition name)))))
     (when code
       (destructuring-bind (arguments &rest body) (rest code)
@@ -211,13 +255,19 @@ What a macro or a DEFCLASS made has no code of its own, so this is the form that
           (prin1-to-string `(defun ,name ,arguments ,@body)))))))
 
 (defun matching-line (line file other)
-  "The line of OTHER that says the same as line number LINE of FILE, or 1."
+  "The line of OTHER that says the same as line number LINE of FILE, or 1 if none does.
+
+It finds a definition in a file that may have changed since the app was built."
   (let ((text (nth (1- line) (uiop:read-file-lines file))))
     (1+ (or (position text (uiop:read-file-lines other) :test #'equal) 0))))
 
 (defun edit-definition (name &optional (kind :function))
-  "Open the source of NAME in your editor. In Seance.app, that's the file the app was
-built from if this Mac has it, and otherwise the app's own copy, which is read-only."
+  "Open the source of NAME in your editor, at the line where it's defined.
+
+KIND says which definition, if NAME has several: it's one of its HELP-KINDS. In Seance.app,
+this opens the file that the app was built from if it's on this computer, and otherwise the
+app's own copy, which is read-only. If NAME wasn't defined in a file that's here, the bottom
+bar says so."
   (multiple-value-bind (file form original) (definition-place name kind)
     (if file
         ;; Another library's file may not make sense to read from here.
@@ -254,7 +304,10 @@ saving the file, RELOAD-INIT makes your changes count."
 ;;; Loading files again
 
 (defun load-quietly (file)
-  "Load FILE, keeping redefinition warnings out of the way."
+  "Load FILE, a Lisp file, without the warnings about things that are defined again.
+
+It's read in the package seance, so the file doesn't need an IN-PACKAGE. An error in it
+isn't caught here. RELOAD-INIT and the plugins use this."
   (let ((*package* (find-package :seance)))
     (handler-bind ((warning #'muffle-warning))
       (load file))))
@@ -282,7 +335,10 @@ until you restart, and DEFVAR doesn't change a variable that already has a value
         unless (or (member name '("package" "sdl" "app") :test #'string=)
                    (not (uiop:featurep (or (asdf::component-if-feature file) :common-lisp))))
           collect name)
-  "The files RESTORE-FUNCTIONS loads, from the list in seance.asd.")
+  "The files that RESTORE-FUNCTIONS loads, as a list of names such as \"draw\".
+
+They're in the order of seance.asd, without the ones that have nothing to restore, or that
+are for another system.")
 
 (defcommand restore-functions ()
   (:label "Restore Seance's functions")
@@ -302,19 +358,27 @@ added yourself stay. Advice does too: UNADVISE takes that off."
 ;;; ---------------------------------------------------------------------------
 ;;; Plugins: a file, or a folder with an ASDF system, in plugins/ next to init.lisp
 
-(defvar *plugins* '() "The plugins init.lisp uses, for RELOAD-PLUGIN.")
+(defvar *plugins* '()
+  "The names of the plugins that init.lisp uses, for RELOAD-PLUGIN to list.
+
+USE-PLUGIN adds to it, also if the plugin fails to load.")
 
 (defun plugin-file (name)
-  "What to load for the plugin NAME: plugins/NAME/NAME.asd if there is one,
-and otherwise plugins/NAME.lisp."
+  "The file to load for the plugin NAME, as a pathname.
+
+In the folder plugins/ next to init.lisp, it's NAME/NAME.asd if there is one, and otherwise
+NAME.lisp. The second doesn't have to be there."
   (flet ((file (control)
            (merge-pathnames (format nil control (string-downcase name)) (config-directory))))
     (or (probe-file (file "plugins/~A/~:*~A.asd"))
         (file "plugins/~A.lisp"))))
 
 (defun load-plugin (name)
-  "Load the plugin NAME from source, all of it. ASDF's LOAD-SYSTEM would skip
-files that haven't changed, and keep old copies of Seance's macros."
+  "Load the plugin NAME from source, all of it.
+
+One with a NAME.asd is loaded with ASDF, which may load other libraries as well. Every file
+is loaded, also those that haven't changed, because the plugin could have old copies of
+Seance's macros. It's an error if that fails. USE-PLUGIN is the one for init.lisp."
   (let ((file (plugin-file name)))
     (if (string= (pathname-type file) "asd")
         (handler-bind ((warning #'muffle-warning))
@@ -323,8 +387,12 @@ files that haven't changed, and keep old copies of Seance's macros."
         (load-quietly file))))
 
 (defun use-plugin (name)
-  "Load the plugin called NAME, such as :which-key. If it fails, say so and
-return NIL, so the rest of init.lisp still loads."
+  "Load the plugin called NAME, a keyword such as :which-key, and return NAME.
+
+  (use-plugin :which-key)
+
+It's in the folder plugins/ next to init.lisp: see PLUGIN-FILE. If it fails, the bottom bar
+says so and this returns NIL, so the rest of init.lisp still loads."
   (with-lock
     (pushnew name *plugins* :test #'string-equal)
     (reporting-errors ((format nil "Plugin ~(~A~)" name))
@@ -332,6 +400,9 @@ return NIL, so the rest of init.lisp still loads."
       name)))
 
 (defun matching-plugins (text)
+  "The plugins in *PLUGINS* that have TEXT in their name, in any case, as a list.
+
+RELOAD-PLUGIN lists these."
   (remove-if-not (lambda (name) (search text (string name) :test #'char-equal)) *plugins*))
 
 (defcommand reload-plugin ()
@@ -352,11 +423,18 @@ until you restart."
 ;;; ---------------------------------------------------------------------------
 ;;; Connecting from Emacs
 
-(defvar *slynk-port* 4005 "Port for M-x sly-connect, or the next free one after it.
-NIL doesn't start a server. Set it in init.lisp.")
+(defvar *slynk-port* 4005
+  "The port where Emacs connects with M-x sly-connect, or NIL for no server.
+
+Set it in init.lisp. If the port is taken, START-EDITOR-SERVER tries the next ones, says
+which one it is and puts that in here. Setting it later does nothing by itself.")
 
 (defun start-editor-server ()
-  "Let Emacs connect to this Lisp, with START-SLYNK from ~/.sbclrc."
+  "Let Emacs connect to this Lisp, on *SLYNK-PORT*.
+
+It calls the function START-SLYNK from your ~/.sbclrc, and does nothing if there's none. It
+runs once at startup, after init.lisp. Whoever can reach the port can run anything as you,
+and it's only open to this computer unless START-SLYNK says otherwise."
   (let ((start-slynk (find-symbol "START-SLYNK" :cl-user)))
     (when (and *slynk-port* start-slynk (fboundp start-slynk))
       (loop for port from *slynk-port* repeat 10
@@ -373,7 +451,10 @@ NIL doesn't start a server. Set it in init.lisp.")
                    (return (message "No server for Emacs: ~A" condition))))))))
 
 (defun redraw-after-evaluating ()
-  "Draw each time Emacs has had something evaluated, since that may change what's on screen."
+  "Have Seance draw each time Emacs has had something evaluated.
+
+That may change what's on screen, and Seance otherwise wouldn't know. START-EDITOR-SERVER
+calls this once the server is there."
   (let ((hook (find-symbol "*PRE-REPLY-HOOK*" (or (find-package :slynk) :cl))))
     (when (and hook (boundp hook))
       (pushnew 'redraw-after-other-thread (symbol-value hook)))))

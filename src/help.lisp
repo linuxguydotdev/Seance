@@ -13,12 +13,17 @@
 ;;; Looking things up
 
 (defvar *help-packages* '(:seance :cl-libghostty :common-lisp)
-  "Where help looks for names, in the order it lists them. All names are listed from
-Seance's own package, and the exported ones from others.")
+  "The packages where help looks for names, in the order it lists them.
+
+All names are listed from Seance's own package, and only the exported ones from the others.
+A plugin with a package of its own can add that:
+  (setf *help-packages* (append *help-packages* '(:my-plugin)))")
 
 (defun help-kinds (symbol)
-  "What SYMBOL is the name of: a list of :command, :function, :macro,
-:special-operator, :variable, :constant and :type."
+  "What SYMBOL is the name of, as a list, or NIL if it's nothing.
+
+It can have :COMMAND, :FUNCTION, :MACRO, :SPECIAL-OPERATOR, :VARIABLE, :CONSTANT and :TYPE.
+A command is only listed as that, and not as a function too."
   (append (cond ((not (fboundp symbol)) '())
                 ((member symbol *commands*) '(:command))
                 ((special-operator-p symbol) '(:special-operator))
@@ -30,7 +35,9 @@ Seance's own package, and the exported ones from others.")
           (when (find-class symbol nil) '(:type))))
 
 (defun help-symbols ()
-  "Every name there is help for."
+  "Every name there is help for, as a list of symbols.
+
+Those of each package in *HELP-PACKAGES* are together, in alphabetical order."
   (loop for name in *help-packages*
         for package = (find-package name)
         append (sort (let ((symbols '()))
@@ -43,12 +50,18 @@ Seance's own package, and the exported ones from others.")
                      #'string<)))
 
 (defun help-name (symbol)
-  "SYMBOL the way you'd type it in init.lisp."
+  "SYMBOL the way you'd type it in init.lisp, as a string.
+
+It's in small letters, and has its package in front if it isn't in Seance's own or Common
+Lisp's."
   (let ((*package* (find-package :seance)) (*print-case* :downcase))
     (prin1-to-string symbol)))
 
 (defun slot-documentation (name)
-  "If the function NAME reads a slot of an object, what the slot is documented to hold."
+  "What's written about the slot that the function NAME reads, or NIL.
+
+It's for the functions that a DEFCLASS makes for its slots, such as TERMINAL-CURSOR, which
+have no docstring of their own. Those of a DEFSTRUCT get one from DOCUMENT-SLOTS."
   (let ((function (fdefinition name)))
     (when (typep function 'generic-function)
       (loop for method in (sb-mop:generic-function-methods function)
@@ -56,7 +69,9 @@ Seance's own package, and the exported ones from others.")
               return (documentation (sb-mop:accessor-method-slot-definition method) t)))))
 
 (defun help-documentation (symbol kind)
-  "The docstring of SYMBOL as a KIND, one of its HELP-KINDS. NIL if it has none."
+  "The docstring of SYMBOL as a KIND, one of its HELP-KINDS, or NIL if it has none.
+
+For a function that reads a slot, it's what's written about the slot."
   (case kind
     ((:variable :constant) (documentation symbol 'variable))
     (:type (documentation symbol 'type))
@@ -64,8 +79,10 @@ Seance's own package, and the exported ones from others.")
            (and (eq kind :function) (slot-documentation symbol))))))
 
 (defun matching-help (text &key kinds documentation)
-  "Names that contain every word of TEXT, an exact match first. KINDS limits what
-they can be. With DOCUMENTATION, words can be in the docstring instead."
+  "The names that contain every word of TEXT, as a list of symbols. An exact match is first.
+
+KINDS is a list of HELP-KINDS to limit it to. If DOCUMENTATION is true, a word can also be
+in the docstring. Capitals don't matter."
   (let* ((words (split-words text))
          (found (remove-if-not
                  (lambda (symbol)
@@ -83,8 +100,11 @@ they can be. With DOCUMENTATION, words can be in the docstring instead."
       (append (remove-if-not #'exact-p found) (remove-if #'exact-p found)))))
 
 (defun keymap-bindings (keymap &optional (prefix "") with-prefixes)
-  "Every key sequence in KEYMAP and what it runs, as a sorted list of (keys . command).
-WITH-PREFIXES also lists the keys that others follow, as (keys . keymap)."
+  "Every key sequence in KEYMAP and what it runs, as a list of (keys . command).
+
+The list is sorted by keys. It goes into the keymaps inside KEYMAP too. PREFIX is put in
+front of all keys. If WITH-PREFIXES is true, the list also has the keys that others follow,
+as (keys . keymap)."
   (sort (loop for key being the hash-keys of keymap using (hash-value binding)
               for keys = (concatenate 'string prefix key)
               when (or with-prefixes (not (hash-table-p binding)))
@@ -94,7 +114,9 @@ WITH-PREFIXES also lists the keys that others follow, as (keys . keymap)."
         #'string< :key #'car))
 
 (defun help-definition-place (symbol kind)
-  "Where SYMBOL was defined, in words."
+  "Where SYMBOL was defined as a KIND, as text for a help page.
+
+A file is named from Seance's folder or your home folder if it's in one of those."
   (let ((file (definition-place symbol kind)))
     (cond (file
            (let ((ours (enough-namestring file *seance-directory*))
@@ -107,7 +129,9 @@ WITH-PREFIXES also lists the keys that others follow, as (keys . keymap)."
           (t "Not from a file that's here"))))
 
 (defun help-value (symbol)
-  "The value of the variable SYMBOL as text, cut short if it's long."
+  "The value that the variable SYMBOL has now, as text, or \"not set\".
+
+It's cut short if it's long, and if it can't be printed it says so."
   (if (boundp symbol)
       (let ((*package* (find-package :seance)) (*print-case* :downcase) (*print-pretty* t)
             (*print-length* 20) (*print-level* 4) (*print-lines* 12)
@@ -117,7 +141,10 @@ WITH-PREFIXES also lists the keys that others follow, as (keys . keymap)."
       "not set"))
 
 (defun plain-names (form)
-  "FORM without the package prefixes that another library's argument names print with."
+  "FORM with the names of other packages printed without those packages.
+
+FORM is a list of arguments, for HELP-CALL to show. That makes the names of a library's
+arguments easier to read. The result is only for printing."
   (cond ((consp form) (cons (plain-names (car form)) (plain-names (cdr form))))
         ((and (symbolp form)
               (not (member (symbol-package form)
@@ -126,7 +153,9 @@ WITH-PREFIXES also lists the keys that others follow, as (keys . keymap)."
         (t form)))
 
 (defun help-call (symbol)
-  "How to call the function or macro SYMBOL, such as (row-text row &optional start)."
+  "How to call the function or macro SYMBOL, such as \"(row-text row &optional start)\".
+
+It's the name and the arguments it takes, as a string."
   (let ((*package* (find-package :seance)) (*print-case* :downcase) (*print-pretty* nil)
         (*print-gensym* nil))
     (prin1-to-string (cons symbol (plain-names (ignore-errors
@@ -134,7 +163,10 @@ WITH-PREFIXES also lists the keys that others follow, as (keys . keymap)."
                                                  symbol)))))))
 
 (defun help-slots (symbol)
-  "The slots of the class SYMBOL, a line for each, or NIL."
+  "The slots of the class or structure SYMBOL as text, a line for each, or NIL.
+
+Each has what's written about it, from the :DOCUMENTATION in a DEFCLASS or from
+DOCUMENT-SLOTS. It's NIL if SYMBOL is another kind of type."
   (let ((class (find-class symbol)))
     (when (typep class '(or standard-class structure-class))
       (sb-mop:finalize-inheritance class)
@@ -149,22 +181,28 @@ WITH-PREFIXES also lists the keys that others follow, as (keys . keymap)."
                                                        'function))))))))
 
 (defun indent (text)
-  "TEXT with two spaces before each line."
+  "TEXT with two spaces in front of each line, except for empty ones.
+
+On a help page, a line without them is a heading."
   (format nil "~{~:[  ~A~;~*~]~^~%~}"
           (loop for line in (uiop:split-string text :separator '(#\Newline))
                 collect (string= "" (string-trim " " line))
                 collect line)))
 
 (defvar *help-keymaps* '((nil . *global-map*) ("help" . *help-map*))
-  "Where help looks for the keys of a command: a list of (name . variable), where the value
-of the variable is a keymap. The name is what those keys are listed with, such as
+  "Where help looks for the keys of a command, as a list of (name . variable).
+
+The value of the variable is a keymap. The name is what those keys are listed with, such as
 \"<help> q\", because they only work at certain times. It's NIL for keys that always work.
 
 A plugin with keys of its own adds them:
   (pushnew '(\"normal\" . *modal-normal-map*) *help-keymaps* :test 'equal)")
 
 (defun keys-of (command)
-  "Every key sequence that runs COMMAND, from all of *HELP-KEYMAPS*, as a list of strings."
+  "Every key sequence that runs COMMAND, as a list of strings.
+
+It looks in all of *HELP-KEYMAPS*. Keys from one that has a name start with that, such as
+\"<help> q\". WHERE-IS gives only the shortest one from *GLOBAL-MAP*."
   (remove-duplicates
    (loop for (name . variable) in (sort (copy-list *help-keymaps*) #'< ; NIL's first
                                         :key (lambda (entry) (if (car entry) 1 0)))
@@ -174,15 +212,21 @@ A plugin with keys of its own adds them:
    :test #'string= :from-end t))
 
 (defun words-list (words)
-  "WORDS as in a sentence: \"a\", \"a and b\", or \"a, b and c\"."
+  "WORDS, a list of strings, as in a sentence: \"a\", \"a and b\", or \"a, b and c\".
+
+It's \"\" if there are none."
   (format nil "~{~#[~;~A~;~A and ~A~:;~@{~A~#[~; and ~:;, ~]~}~]~}" words))
 
 (defun help-part (heading text)
-  "TEXT under HEADING, the way a help page has it, or NIL if TEXT is NIL."
+  "TEXT under HEADING, the way a help page has it, or NIL if TEXT is NIL.
+
+The text is indented and the heading isn't, which is how DRAW-HELP tells them apart."
   (when text (format nil "~A~%~A" heading (indent text))))
 
 (defun shorten-docstring (code docstring)
-  "CODE with only the first line of DOCSTRING, and dots for the rest."
+  "CODE, the text of a definition, with only the first line of its DOCSTRING and dots.
+
+It comes back as it is if DOCSTRING has only one line, or isn't in there."
   (let* ((end (position #\Newline docstring))
          (written (with-output-to-string (out)
                     (loop for character across docstring
@@ -195,20 +239,27 @@ A plugin with keys of its own adds them:
         code)))
 
 (defun help-source-text (symbol kind)
-  "Where SYMBOL is defined and the code that defines it, for the end of its help page. The
-docstring in the code is cut to its first line, because the page has all of it already."
+  "Where SYMBOL is defined as a KIND, and the code that defines it.
+
+This is the end of its help page. The docstring in the code is cut to its first line,
+because the page has all of it already. If there's no code to show, it's only the place."
   (let ((code (source-text symbol kind)) (docstring (help-documentation symbol kind)))
     (format nil "~A~@[~2%~A~]" (help-definition-place symbol kind)
             (if (and code docstring) (shorten-docstring code docstring) code))))
 
 (defun help-missing (symbol kind)
-  "What help says in place of a docstring that nobody has written."
+  "What help says about SYMBOL, as a KIND, in place of a docstring that nobody has written.
+
+Help never makes up a text. If there's a source to open, this says which key does that."
   (format nil "Not documented.~:[~; Press s to open the source and write it.~]"
           (definition-place symbol kind)))
 
 (defun help-section (symbol kind &optional keys)
-  "What there is to read about SYMBOL as a KIND, one of its HELP-KINDS. With KEYS, it starts
-with a sentence about those, as DESCRIBE-KEY does."
+  "What there is to read about SYMBOL as a KIND, one of its HELP-KINDS, as a string.
+
+It has the value or how to call it, the keys of a command, the documentation, the slots of a
+type, and the source. With KEYS, a string such as \"s-t\", it starts with a sentence about
+those, as DESCRIBE-KEY does."
   (let ((bound-to (when (eq kind :command) (keys-of symbol)))
         (value (member kind '(:variable :constant))))
     (format nil "~{~A~^~2%~}"
@@ -234,7 +285,10 @@ with a sentence about those, as DESCRIBE-KEY does."
                           (help-part "Source" (help-source-text symbol kind)))))))
 
 (defun key-sentence (keys symbol kind bound-to)
-  "What DESCRIBE-KEY says first: that KEYS run SYMBOL, and all the keys it's BOUND-TO."
+  "What DESCRIBE-KEY says first: that KEYS run SYMBOL, a KIND, and where that's defined.
+
+BOUND-TO is a list of all the keys that run it, and if there are others than KEYS, there's a
+sentence about them too."
   (let ((place (help-definition-place symbol kind)))
     (format nil "~A runs the ~:[function~;command~] ~A~@[, ~A~].~:[~;~%It is bound to ~:*~A.~]"
             keys (eq kind :command) (help-name symbol)
@@ -242,8 +296,11 @@ with a sentence about those, as DESCRIBE-KEY does."
             (unless (equal bound-to (list keys)) (words-list bound-to)))))
 
 (defun help-text (symbol &optional keys)
-  "Everything there is to read about SYMBOL, as one string. With KEYS, it starts with what
-those do, and leaves out what else SYMBOL may be the name of."
+  "Everything there is to read about SYMBOL, as one string.
+
+If it's the name of several things, there's a HELP-SECTION for each. With KEYS, it starts
+with what those do, and leaves out what else SYMBOL may be the name of. SHOW-SYMBOL-HELP
+puts it on screen."
   (if (and keys (fboundp symbol))
       (help-section symbol (first (help-kinds symbol)) keys)
       (format nil "~{~A~^~3%~}" (mapcar (lambda (kind) (help-section symbol kind))
@@ -255,36 +312,64 @@ those do, and leaves out what else SYMBOL may be the name of."
 ;;; help somewhere else.
 
 (defstruct help-page
-  text                     ; lines that don't start with a space are headings
-  symbol                   ; what it's about, or NIL
-  (scroll 0))              ; the first line in view
+  "The help that's open in a window: its text, and how far you've scrolled in it.
+
+SHOW-HELP makes one, and *HELP* has the one of the current window."
+  text
+  symbol
+  (scroll 0))
+
+(document-slots help-page
+  text "Everything on the page, as a string. Lines that don't start with a space are headings."
+  symbol "What it's about, if it's about one definition, or NIL."
+  scroll "The first line in view, counting from 0.")
 
 (defvar *help-map* (make-keymap)
-  "Keys while help is open. Any other bound key works as usual, and closes help first
-unless its command is in *HELP-COMMANDS*.")
+  "The keys that work while help is open.
+
+Any other bound key works as usual, and closes help first unless its command is in
+*HELP-COMMANDS*. One that isn't bound does nothing. Add to it with DEFINE-KEYS, like any
+keymap.")
 
 (defvar *help-keys* (make-keymap)
-  "The keys for getting help, which follow Option-H. To have them after another key as well:
-(define-key *global-map* \"s-h\" *help-keys*).")
+  "The keys for getting help, which follow Option-H, or H after the leader key.
+
+To have them after another key as well:
+  (define-key *global-map* \"s-h\" *help-keys*)")
 
 (defvar *help-commands*
   '(eval-expression find-function bigger-text smaller-text next-theme screenshot)
-  "Commands that leave help open, besides those in *HELP-MAP* and *HELP-KEYS*.")
+  "Commands that leave help open, besides those in *HELP-MAP* and *HELP-KEYS*.
+
+Any other command closes help first, so that it doesn't act on a terminal that you can't
+see. Add your own if they have nothing to do with the terminal.")
 
 (defun show-help (text &optional symbol)
-  "Show TEXT until it's closed. SYMBOL is what it's about, if it's about one."
+  "Cover the terminal of the current window with TEXT until it's closed.
+
+A line of TEXT that doesn't start with a space is a heading, and a line that's too long is
+wrapped. SYMBOL is what it's about, if it's about one definition, so that s can open its
+source. The shell keeps running underneath.
+
+This is the only way to put help on screen, so redefine it to show help somewhere else.
+Returns NIL."
   (setf *help* (make-help-page :text text :symbol symbol))
   nil)
 
 (defun show-symbol-help (symbol &optional keys)
-  "Show the help page about SYMBOL, or say that it isn't defined. With KEYS, the page starts
-with what those do."
+  "Show the help page about SYMBOL, or say that it isn't defined.
+
+With KEYS, a string such as \"s-t\", the page starts with what those do. DESCRIBE-SYMBOL asks
+for a name and then calls this."
   (if (help-kinds symbol)
       (show-help (help-text symbol keys) symbol)
       (message "~A isn't defined" (help-name symbol))))
 
 (defun wrap-line (line width)
-  "LINE as a list of lines of at most WIDTH characters, broken at spaces."
+  "LINE as a list of lines of at most WIDTH characters, broken at spaces.
+
+The lines after the first are indented like that one. A word that's too long for a line is
+cut."
   (let* ((indent (or (position #\Space line :test #'char/=) 0))
          (space (and (> (length line) width)
                      (position #\Space line :from-end t :end (1+ width))))
@@ -297,17 +382,25 @@ with what those do."
                          width)))))
 
 (defun help-rows ()
-  "How many lines of help fit in the window."
+  "How many lines of help fit in the current window. It's never less than 1.
+
+HELP-NEXT-PAGE goes by it."
   (max 1 (floor (- (bar-y) (* 2 *padding*)) *cell-height*)))
 
 (defun help-lines ()
-  "The open help as a list of lines that fit in the window."
+  "The open help as a list of lines that fit in the width of the window.
+
+It's worked out again each time, because the window can change size. Only call it while help
+is open."
   (let ((width (max 10 (floor (- (window-width) (* 2 *padding*)) *cell-width*))))
     (loop for line in (uiop:split-string (help-page-text *help*) :separator '(#\Newline))
           append (wrap-line line width))))
 
 (defun draw-help ()
-  "Draw the open help where the terminal would be."
+  "Draw the open help where the terminal would be.
+
+Headings are bold and in the color of the cursor. If you've scrolled too far, it goes back
+to the end. DRAW-FRAME calls this."
   (let* ((lines (help-lines))
          (last (max 0 (- (length lines) (help-rows)))))
     ;; Here, because the window may have changed size since the last key.
@@ -319,13 +412,18 @@ with what those do."
                         :bold heading))))
 
 (defun help-mode-line ()
-  "The text of the bottom bar while help is open."
+  "The text of the bottom bar while help is open, as a string.
+
+It says how much there is below, and the keys to close it, to open the source and to get
+more help. DRAW-BAR calls this in place of MODE-LINE."
   (let ((below (- (length (help-lines)) (help-page-scroll *help*) (help-rows))))
     (format nil "Help~@[  ~D more line~:P~]   q close~:[~;  s source~]~@[  ~A more help~]"
             (when (plusp below) below) (help-page-symbol *help*) (where-is 'help-for-help))))
 
 (defun scroll-help (lines)
-  "Move LINES down in the open help. Negative goes up."
+  "Go LINES down in the open help. Negative goes up.
+
+It stops at both ends once it's drawn. It does nothing if no help is open."
   (when *help* (incf (help-page-scroll *help*) lines)))
 
 (defcommand close-help ()
@@ -342,6 +440,7 @@ itself when you run a command that acts on the terminal, unless it's in *HELP-CO
 
 SCROLL-HELP goes any number of lines. It does nothing if no help is open."
   (scroll-help 1))
+
 (defcommand help-previous-line ()
   (:label "Up a line")
   "Go up a line in help.
@@ -349,6 +448,7 @@ SCROLL-HELP goes any number of lines. It does nothing if no help is open."
 SCROLL-HELP goes any number of lines, and a negative number is up. It does nothing if no help
 is open."
   (scroll-help -1))
+
 (defcommand help-next-page ()
   (:label "Down a page")
   "Go down a page in help.
@@ -356,6 +456,7 @@ is open."
 The last line you could see is then the first one, so you don't lose your place. HELP-ROWS is
 how many lines fit in the window."
   (scroll-help (1- (help-rows))))
+
 (defcommand help-previous-page ()
   (:label "Up a page")
   "Go up a page in help.
@@ -405,13 +506,18 @@ EDIT-DEFINITION does the work, and *EDITOR* is the program that opens files."
 ;;; The commands after Option-H
 
 (defun help-line (symbol &optional (kind (first (help-kinds symbol))))
-  "How a name is listed when help asks for one."
+  "How a list in help shows SYMBOL, as a string: its name, its kind and its first line of docs.
+
+KIND is one of its HELP-KINDS, and the first of them if you leave it out."
   (let ((text (or (help-documentation symbol kind) "Not documented")))
     (format nil "~30A ~9A ~A" (help-name symbol) (string-downcase kind)
             (subseq text 0 (position #\Newline text)))))
 
 (defun ask-for-help (prompt &rest options)
-  "Ask for a name and show its help. OPTIONS are the ones of MATCHING-HELP."
+  "Ask for a name in the bottom bar with PROMPT, and show its help page.
+
+OPTIONS are those of MATCHING-HELP, such as :KINDS, and decide what's in the list.
+DESCRIBE-FUNCTION and the others like it call this."
   (let ((kinds (getf options :kinds)) (last-text nil) (found '()))
     (ask prompt 'show-symbol-help
          ;; Asked for on every frame, but it only changes when the text does.
@@ -482,17 +588,21 @@ name. From Lisp, MATCHING-HELP returns what it finds."
   (ask-for-help "Search help: " :documentation t))
 
 (defun binding-text (binding &optional (label (binding-label binding)))
-  "What a list of keys, such as which-key's, says about BINDING, and whether somebody wrote
-that. It's LABEL if there is one. If not, it's the command's name or the expression, or how
-many keys follow."
+  "What a list of keys, such as which-key's, says about BINDING, as a string.
+
+It's LABEL if there is one, which is what somebody wrote. If not, it's the command's name or
+the expression, or how many keys follow. The second value is true if it was LABEL, so that a
+list can show the others in another color."
   (values (cond (label)
                 ((hash-table-p binding) (format nil "+~D more" (hash-table-count binding)))
                 (t (command-name binding)))
           (and label t)))
 
 (defun binding-line (binding &key (keymap *global-map*) (prefix ""))
-  "How help lists BINDING, which is (keys . command) or (keys . keymap) from KEYMAP: the
-keys with PREFIX in front, their label, and the command's name."
+  "How help lists BINDING, which is (keys . command) or (keys . keymap), as a string.
+
+KEYMAP is where it's from. The line has the keys with PREFIX in front, their label, and the
+command's name."
   (destructuring-bind (keys . command) binding
     (let ((label (key-label keymap keys)))
       (string-right-trim
@@ -503,21 +613,28 @@ keys with PREFIX in front, their label, and the command's name."
                        (binding-text command label)))))))
 
 (defun binding-lines (keymap &key (prefix "") (if (constantly t)) with-prefixes)
-  "The BINDING-LINE of each key sequence in KEYMAP, indented for a help page. IF is called
-with the keys, and says whether to list them. The others are as for KEYMAP-BINDINGS."
+  "How a help page lists the keys in KEYMAP, as a list of indented lines.
+
+IF is a function that gets each key sequence and says whether to list it. PREFIX is put in
+front of the keys. WITH-PREFIXES also lists keys that others follow, as for KEYMAP-BINDINGS."
   (loop for binding in (keymap-bindings keymap "" with-prefixes)
         when (funcall if (car binding))
           collect (indent (binding-line binding :keymap keymap :prefix prefix))))
 
 (defun show-prefix-help (keys keymap)
-  "Show what the keys after KEYS, the ones in KEYMAP, are for, and list them."
+  "Show a help page about KEYS, which others follow: what the group is for, and its keys.
+
+KEYMAP has the keys that follow. DEFINE-PREFIX is what gives the group its description."
   (show-help (format nil "~A (prefix)~2%~A~2%Keys~%~{~A~^~%~}" keys
                      (indent (or (keymap-description keymap) "Not documented."))
                      (binding-lines keymap :prefix (concatenate 'string keys " ")
                                            :with-prefixes t))))
 
 (defun show-binding-help (keys command)
-  "Show what there is to read about COMMAND, which KEYS are bound to."
+  "Show what there is to read about COMMAND, which KEYS are bound to.
+
+COMMAND can be anything that a key can have: a command, a keymap, or an expression, for
+which the page has its description and its code. DESCRIBE-KEY calls this."
   (cond ((hash-table-p command) (show-prefix-help keys command))
         ((symbolp command) (show-symbol-help command keys))
         (t (let ((summary (command-summary command)))
@@ -567,7 +684,10 @@ page."
                                      (when (string/= summary "") summary))))))
 
 (defun read-key-to-describe (function)
-  "Call FUNCTION with the next key sequence and its command, if it has one."
+  "Call FUNCTION with the next key sequence that's pressed and what it's bound to.
+
+If it isn't bound, the bottom bar says what happens with it instead, and FUNCTION isn't
+called. This returns right away. It sets *READ-KEY-FUNCTION*."
   (message "Describe key: press it now")
   (setf *read-key-function*
         (lambda (keys binding)
@@ -599,37 +719,46 @@ They're in *HELP-KEYS* and *HELP-MAP*, where DEFINE-KEY can add more."
            (help-prefix) (binding-lines *help-keys*) (binding-lines *help-map*))))
 
 (defun help-prefix ()
-  "The key that *HELP-KEYS* follow, or NIL if there's none."
+  "The key that *HELP-KEYS* follow, such as \"M-h\", as a string, or NIL if there's none.
+
+If there are several, it's the shortest."
   (where-is *help-keys*))
 
 ;;; ---------------------------------------------------------------------------
 ;;; What nobody has written about yet
 
 (defun structure-function-p (name)
-  "True if DEFSTRUCT made the function NAME to make, copy or recognize a structure. The ones
-that read a slot don't count, because there's something to say about a slot."
+  "Whether DEFSTRUCT made the function NAME to make, copy or recognize a structure.
+
+Those need no docs, because the structure's say enough. The functions that read a slot don't
+count, because there's something to say about a slot: see DOCUMENT-SLOTS."
   (let ((made (sb-int:info :function :source-transform name)))
     (and (consp made) (member (cdr made) '(:constructor :copier :predicate)) t)))
 
 (defun missing-help (name kind)
-  "What's still to be written about NAME as a KIND, one of its HELP-KINDS: a list of
-\"label\" and \"docstring\", or NIL."
+  "What's still to be written about NAME as a KIND, one of its HELP-KINDS, as a list, or NIL.
+
+The list can have \"label\", for a command, and \"docstring\"."
   (append (when (and (eq kind :command) (null (command-label name))) '("label"))
           (unless (or (help-documentation name kind)
                       (and (eq kind :function) (structure-function-p name)))
             '("docstring"))))
 
 (defun undocumented (&optional (kinds '(:command :function :macro :variable :constant :type)))
-  "What has no docstring, or no label if it's a command: a list of (name kind . missing),
-where missing is what MISSING-HELP says. It covers Seance itself, init.lisp and plugins.
-KINDS limits it to some of the HELP-KINDS."
+  "What has no docstring, or no label if it's a command, as a list of (name kind . missing).
+
+Missing is what MISSING-HELP says. It covers Seance itself, init.lisp and plugins, as far as
+they're in the package seance. KINDS limits it to some of the HELP-KINDS. A plugin's tests
+can check that it's NIL."
   (loop for name in (let ((*help-packages* '(:seance))) (help-symbols))
         append (loop for kind in (help-kinds name)
                      for missing = (when (member kind kinds) (missing-help name kind))
                      when missing collect (list* name kind missing))))
 
 (defun undocumented-line (entry)
-  "How FIND-UNDOCUMENTED lists ENTRY, one of UNDOCUMENTED."
+  "How FIND-UNDOCUMENTED lists ENTRY, one of UNDOCUMENTED, as a string.
+
+It has the name, the kind, and what's missing."
   (destructuring-bind (name kind . missing) entry
     (format nil "~34A ~9A no ~{~A~^ or ~}" (help-name name) (string-downcase kind) missing)))
 

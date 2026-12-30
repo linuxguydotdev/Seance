@@ -6,18 +6,37 @@
 (in-package :seance)
 
 (defvar *releases* "https://github.com/linuxguydotdev/Seance/releases"
-  "Where UPDATE-SEANCE looks for builds of the app.")
+  "The web address where UPDATE-SEANCE looks for builds of the app.
+
+It's the page with the releases at GitHub.")
 
 (defvar *build* nil
-  "The date and time of the commit this app was built from, such as \"20261229.113541\". A
-later one is a newer Seance. scripts/build.sh sets it.")
+  "The date and time of the commit that this app was built from, or NIL if it isn't known.
 
-(defvar *update* nil "The build that replaces this one when Seance quits, or NIL.")
-(defvar *updating* nil "True while UPDATE-SEANCE is at work.")
-(defvar *restart* nil "True if Seance opens again after quitting.")
+It's a string such as \"20261229.113541\", in UTC, so a later one is a newer Seance.
+scripts/build.sh sets it.")
+
+(defvar *update* nil
+  "The build that replaces this one when Seance quits, written like *BUILD*, or NIL.
+
+FETCH-UPDATE sets it once everything is downloaded and checked.")
+
+(defvar *updating* nil
+  "True while UPDATE-SEANCE is at work, so that it doesn't start twice.
+
+It's back to NIL when that's done, also if it failed.")
+
+(defvar *restart* nil
+  "Whether Seance opens again after quitting.
+
+RESTART-SEANCE sets it together with *QUIT*. It only counts for the app.")
 
 (defun run-tool (program &rest arguments)
-  "Run PROGRAM and return what it printed. If it fails, what it printed is the error."
+  "Run PROGRAM with ARGUMENTS, wait for it, and return what it printed.
+
+PROGRAM is a full file name. ARGUMENTS can be strings or numbers. Spaces and newlines at
+both ends of the output are left out. If the program fails, it's an error with what it said
+about that."
   (let* ((output (make-string-output-stream))
          (problem (make-string-output-stream))
          (process (sb-ext:run-program program (mapcar #'princ-to-string arguments)
@@ -28,12 +47,18 @@ later one is a newer Seance. scripts/build.sh sets it.")
     (string-trim '(#\Space #\Newline) (get-output-stream-string output))))
 
 (defun download (address &rest arguments)
-  "What's at a web ADDRESS. ARGUMENTS are more of curl's, such as the file to save it in."
+  "Return what's at a web ADDRESS, as a string.
+
+ARGUMENTS are more of curl's, such as \"--output\" and the file to save it in. Only https is
+allowed, also if the address sends it on to another. It's an error if that fails."
   (apply 'run-tool "/usr/bin/curl" "--fail" "--silent" "--show-error" "--location"
          "--proto" "=https" "--connect-timeout" "20" (append arguments (list address))))
 
 (defun parse-release (text)
-  "The version and the build in TEXT, the latest.txt of a release: \"0.1.0 20261229.113541\"."
+  "The version and the build in TEXT, as two values.
+
+TEXT is the latest.txt of a release, such as \"0.1.0 20261229.113541\". It's an error if it
+looks different, because these become part of a web address."
   (let ((words (split-words text)))
     ;; They become part of a web address.
     (unless (and (= 2 (length words))
@@ -42,21 +67,37 @@ later one is a newer Seance. scripts/build.sh sets it.")
     (values (first words) (second words))))
 
 (defun latest-release ()
-  "The version and the build of the newest release."
+  "The version and the build of the newest release, as two values.
+
+It asks GitHub, so it takes a moment, and it's an error if that can't be reached."
   (parse-release (download (format nil "~A/latest/download/latest.txt" *releases*))))
 
 (defun release-address (version)
+  "The web address of the app in the release of VERSION, a string such as \"0.3.0\".
+
+It doesn't check whether there's such a release."
   (format nil "~A/download/v~A/Seance.zip" *releases* version))
 
 (defun newer-build-p (build)
+  "Whether BUILD, written like *BUILD*, is newer than this app.
+
+It's always true if *BUILD* isn't known."
   (or (null *build*) (and (string> build *build*) t)))
 
 (defun update-folder ()
-  "Where an update waits: next to the app, so that it only has to be renamed."
+  "The folder where an update waits until Seance quits.
+
+It's hidden, next to the app, so that the new app only has to be renamed to take the old
+one's place."
   (merge-pathnames ".seance-update/" (uiop:pathname-parent-directory-pathname (app-folder))))
 
 (defun fetch-update ()
-  "Download the latest build if it's newer than this one, and return what to say about it."
+  "Download the latest build if it's newer than this one, and return what to say about it.
+
+It's checked before it counts: see UNPACK-UPDATE. Then *UPDATE* is set, and FINISH-UPDATE
+does the rest when Seance quits. If the same one is waiting already, it isn't downloaded
+again. It's an error if something fails. UPDATE-SEANCE calls this in a thread of its own,
+since it can take a while."
   (multiple-value-bind (version build) (latest-release)
     (cond ((not (newer-build-p build))
            (format nil "You have the latest Seance, ~A build ~A" version *build*))
@@ -76,6 +117,9 @@ later one is a newer Seance. scripts/build.sh sets it.")
              (update-ready-text version))))))
 
 (defun update-ready-text (version)
+  "What to say when the update to VERSION is waiting for Seance to quit.
+
+FETCH-UPDATE returns this."
   (format nil "Seance ~A is ready. You get it when you quit, or now with restart-seance"
           version))
 
@@ -106,12 +150,17 @@ instead. *RELEASES* is where it looks. Nothing looks for updates by itself."
             :name "update")))))
 
 (defun folder-name (folder)
-  "FOLDER without the slash at the end, as the system's functions want it."
+  "FOLDER, a pathname or a string, as a string without the slash at the end.
+
+Renaming a folder needs it that way."
   (string-right-trim "/" (namestring folder)))
 
 (defun finish-update ()
-  "Put the update that's waiting, if there is one, in the place of this app. Only as Seance
-exits: a running app shouldn't have its files changed."
+  "Put the update that's waiting, if there is one, in the place of this app.
+
+It renames the old app out of the way, and back again if the new one can't take its place.
+APP-MAIN calls this only as Seance exits, because a running app shouldn't have its files
+changed."
   (when *update*
     (let* ((app (folder-name (app-folder)))
            (folder (folder-name (update-folder)))
@@ -143,7 +192,9 @@ It's only for the app. A Seance that runs from source says to start it again you
           (t (restart-now)))))
 
 (defun open-again-after-exit ()
-  "Have a small shell script wait until this process is gone, and then open Seance."
+  "Have Seance opened again as soon as this process is gone.
+
+A small shell script waits for that. APP-MAIN calls this last, if *RESTART* is true."
   (sb-ext:run-program "/bin/sh"
                       (list* "-c" "while kill -0 $0 2>/dev/null; do sleep 0.1; done; exec \"$@\""
                              (princ-to-string (sb-posix:getpid)) (command-to-open-seance))

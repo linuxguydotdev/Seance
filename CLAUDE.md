@@ -62,4 +62,7 @@ every command, function, macro and variable gets a full one, written by hand:
 - A command also has a `(:label "Close other panes")` before its docstring, for which-key: a few
   words, a capital, no period. Never make labels or docs from names.
 
-`find-undocumented` lists what's missing, and the tests fail for a command without docs.
+- A slot gets a phrase that ends with a period: `:documentation` in a `defclass`, and
+  `document-slots` after a `defstruct`.
+
+`find-undocumented` lists what's missing, and the tests fail for any name without docs.

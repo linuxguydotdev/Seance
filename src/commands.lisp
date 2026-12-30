@@ -32,7 +32,11 @@ newline in it runs the line."
   (paste-text (clipboard-text)))
 
 (defun paste-text (text)
-  "Send TEXT to the shell as something pasted, which it may treat unlike typing."
+  "Send TEXT, a string, to the current terminal's shell as something pasted.
+
+A program that wants to know the difference is told, so a shell doesn't run the lines in it
+right away. The view goes to the bottom. It does nothing if TEXT is \"\". PASTE does this with
+the clipboard. SEND-STRING types text instead."
   (let ((bytes (sb-ext:string-to-octets text :external-format :utf-8)))
     (when (plusp (length bytes))
       (send-bytes (vt:paste-encode bytes :bracketed (terminal-mode-p 2004)))
@@ -57,14 +61,19 @@ the windows stay the same size. The size is in *FONT-SIZE*: set it in init.lisp 
 ;;; Fonts
 
 (defun font-family-line (family)
-  "How one of FONT-FAMILIES is listed, with the weights it has."
+  "How SEARCH-FONTS lists FAMILY, one of FONT-FAMILIES, as a string.
+
+It has the name, whether it has a fixed width and italics, and the weights it comes in."
   (format nil "~32A ~12A ~:[       ~;italic ~]~{ ~D~}" (first family)
           (if (fixed-width-family-p family) "fixed width" "")
           (some #'font-face-italic (rest family))
           (sort (remove-duplicates (mapcar #'font-face-weight (rest family))) #'<)))
 
 (defun use-font-family (family)
-  "Use FAMILY, one of FONT-FAMILIES, until Seance quits."
+  "Use FAMILY, one of FONT-FAMILIES, for all text until Seance quits.
+
+It clears *BOLD-FONT* and *ITALIC-FONT*, so that those come from the same family, and says
+in the bottom bar what to put in init.lisp to keep it."
   (setf *font* (first family) *bold-font* nil *italic-font* nil)
   (message "To keep it, put this in init.lisp: (setf *font* ~S)" *font*))
 
@@ -99,17 +108,23 @@ FONT-FAMILIES return what it lists."
 ;;; Themes
 
 (defun theme-line (name)
-  "How a theme is listed."
+  "How SEARCH-THEMES lists the theme called NAME, as a string. It says which one is current.
+
+NAME is a keyword, one of those in *THEMES*."
   (format nil "~(~32A~)~:[~; current~]" name (eq name *theme*)))
 
 (defun matching-themes (text)
-  "Names of the themes that contain every word of TEXT, the current one first."
+  "The names of the themes that contain every word of TEXT, the current one first.
+
+The others are in the order of *THEMES*. With \"\" it's all of them."
   (let ((words (split-words text)))
     (remove-if-not (lambda (name) (contains-words-p words (string name)))
                    (cons *theme* (remove *theme* (mapcar #'first *themes*))))))
 
 (defun choose-theme (name)
-  "Use the theme called NAME until Seance quits."
+  "Use the theme called NAME until Seance quits, and say how to keep it.
+
+SEARCH-THEMES calls this with your choice. In init.lisp, use USE-THEME."
   (when (use-theme name)
     (message "To keep it, put this in init.lisp: (use-theme ~(~S~))" name)))
 
@@ -165,7 +180,10 @@ the whole screen, such as vim, by drawing itself again."
   (feed-terminal (sb-ext:string-to-octets (format nil "~C[3J" #\Escape)))
   (send-bytes #(12)))                   ; Ctrl-L: the shell draws its prompt again
 
-(defvar *screenshot-wanted* nil "Set to T to take a picture of the next frame.")
+(defvar *screenshot-wanted* nil
+  "Set to T to save a picture of the next frame that's drawn.
+
+SCREENSHOT does. DRAW-WINDOW takes the picture and sets it back to NIL.")
 
 (defcommand screenshot ()
   (:label "Take screenshot")
@@ -179,7 +197,11 @@ there yet when this returns. The bottom bar says when it is. Help stays open, so
 picture of that too."
   (setf *screenshot-wanted* t))
 
-(defvar *quit* nil "Set to T to close Seance after this frame.")
+(defvar *quit* nil
+  "Set to T to close Seance after this frame.
+
+QUIT does, and so does closing the last window. It doesn't ask anything. The frame loop
+looks at it between frames.")
 
 (defcommand quit ()
   (:label "Quit Seance")
@@ -195,13 +217,17 @@ All it does is set *QUIT* to T, which the frame loop looks at after each frame."
 ;;; Running commands by name
 
 (defun command-line (name)
-  "How a command is listed under M-x."
+  "How M-x lists the command NAME, as a string.
+
+It has the name, the shortest keys that run it, and the first line of its docstring."
   (let ((summary (command-summary name)))
     (format nil "~(~30A~) ~14A ~A" name (or (where-is name) "")
             (if (string= summary "") "Not documented" summary))))
 
 (defun matching-commands (text)
-  "Commands whose name contains every word of TEXT."
+  "The names of the commands that contain every word of TEXT, in alphabetical order.
+
+The words can be parts of the name, in any order. With \"\" it's all of them."
   (let ((words (split-words text)))
     ;; A copy, because SORT changes its list and REMOVE-IF-NOT's may be part of *COMMANDS*.
     (sort (copy-list (remove-if-not (lambda (name)

@@ -84,8 +84,8 @@ it was last the current window."))
   (:documentation "A window on the desktop.
 
 MAKE-WINDOW makes one, and *WINDOWS* has them all. What's in it, such as its tabs, is in
-variables made with DEFINE-WINDOW-VARIABLE. While it isn't the current window, WINDOW-VARIABLES
-keeps their values."))
+variables made with DEFINE-WINDOW-VARIABLE. While it isn't the current window,
+WINDOW-VARIABLES keeps their values."))
 
 (defvar *windows* '()
   "Every window, the oldest first, also one that's about to close.
@@ -270,9 +270,9 @@ can't start, for instance because there's no screen."
   "Make a window of WIDTH by HEIGHT points, make it the current one, and return it.
 
 TITLE is the text in its title bar, and the size is what's inside. The window stays hidden
-until SHOW-WINDOW, so it can get its size and place first. There's nothing
-in it: OPEN-WINDOW, in windows.lisp, also puts a terminal in it, and that's the one you want
-most of the time. Only the frame loop may call this."
+until SHOW-WINDOW, so it can get its size and place first. There's nothing in it:
+OPEN-WINDOW, in windows.lisp, also puts a terminal in it, and that's the one you want most
+of the time. Only the frame loop may call this."
   (let* ((handle (sdl-check (sdl:create-window title width height
                                                (logior sdl:+window-resizable+
                                                        sdl:+window-hidden+
@@ -308,7 +308,8 @@ so from elsewhere:
   "Whether any of the current window can be seen, as far as SDL knows.
 
 It's false if the window is minimized, hidden, or completely behind others. DRAW-WINDOWS
-skips such a window. SDL only knows what the system tells it, so a covered window can still count as visible."
+skips such a window. SDL only knows what the system tells it, so a covered window can still
+count as visible."
   (not (logtest (sdl:get-window-flags (window-handle *window*))
                 (logior sdl:+window-occluded+ sdl:+window-hidden+ sdl:+window-minimized+))))
 
@@ -559,9 +560,10 @@ when it's full."
 (defun add-quad (texture x y width height u v u-width v-height red green blue alpha)
   "Draw a rectangle at X, Y with a part of the picture TEXTURE in it.
 
-The rectangle is WIDTH by HEIGHT points. The part starts at U, V and is U-WIDTH by V-HEIGHT, where 1.0 is the whole picture. RED,
-GREEN and BLUE from 0.0 to 1.0 are what the picture is multiplied with, and ALPHA goes from
-clear to solid. Everything except TEXTURE has to be a single float, and that isn't checked.
+The rectangle is WIDTH by HEIGHT points. The part starts at U, V and is U-WIDTH by V-HEIGHT,
+where 1.0 is the whole picture. RED, GREEN and BLUE from 0.0 to 1.0 are what the picture is
+multiplied with, and ALPHA goes from clear to solid. Everything except TEXTURE has to be a
+single float, and that isn't checked.
 
 It's saved up and sent with the others, which makes a frame fast. DRAW-RECTANGLE and
 DRAW-TEXT are the ones to use for drawing of your own. Returns NIL."
@@ -612,8 +614,8 @@ Nothing that's drawn can be seen before this. DRAW-WINDOW calls it at the end of
 (defun make-texture (width height)
   "Make an empty picture of WIDTH by HEIGHT pixels on the graphics card.
 
-Returns SDL's pointer to it. UPDATE-TEXTURE puts pixels in it, ADD-QUAD draws parts of it, and FREE-TEXTURE frees it. It
-belongs to the current window and can only be drawn there."
+Returns SDL's pointer to it. UPDATE-TEXTURE puts pixels in it, ADD-QUAD draws parts of it,
+and FREE-TEXTURE frees it. It belongs to the current window and can only be drawn there."
   (let ((texture (sdl-check (sdl:create-texture (window-renderer *window*) sdl:+pixels-rgba+
                                                 0 width height))))
     (sdl:set-texture-blend-mode texture sdl:+blend+)

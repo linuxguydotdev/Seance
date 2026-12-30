@@ -102,7 +102,8 @@ DRAW-WINDOW calls this once a frame, and then calls *FRAME-HOOK*. While a pane i
 (defvar *other-pane-fade* 70
   "How much to fade the panes you aren't typing in, from 0 to 255.
 
-0 doesn't, and 255 hides them completely. It works by drawing the background's color over them.")
+0 doesn't, and 255 hides them completely. It works by drawing the background's color over
+them.")
 
 (defun draw-pane ()
   "Draw *TERMINAL* in *PANE*.

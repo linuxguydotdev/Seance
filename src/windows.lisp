@@ -5,21 +5,31 @@
 (in-package :seance)
 
 (defvar *close-window-ends-shells* t
-  "T ends the shells in a window when you close it, except those that another window also
-shows. You can still read their text: they're in SWITCH-BUFFER. NIL keeps them running.")
+  "Whether closing a window ends the shells in it.
+
+T does, except for those that another window also shows. You can still read their text,
+because SWITCH-BUFFER keeps listing them: *ENDED-BUFFERS* says how many. NIL keeps the
+shells running, and SWITCH-BUFFER gets them back.")
 
 (defvar *quit-with-last-window* t
-  "T quits when you close the last window. NIL keeps Seance running without one. Then the
-icon in the Dock opens a window, or starting Seance again on Linux, and so does (new-window)
-from Emacs.")
+  "Whether closing the last window quits Seance.
+
+NIL keeps it running without a window. Then clicking its icon in the Dock opens one, or on
+Linux starting Seance again, and so does (new-window) from Emacs.")
 
 (defvar *window-offset* 28
-  "Points right and down from the current window that a new one opens.")
+  "How many points to the right of and below the current window a new one opens.
+
+NEW-WINDOW uses it, so that you can see both. With 0 it opens right on top.")
 
 (defun open-window (&key terminal x y)
-  "Open a window that shows TERMINAL, or a new shell, and make it the current one. X and Y
-are its top left corner on the desktop. Only the frame loop may, so from elsewhere use
-NEW-WINDOW."
+  "Open a window, make it the current one, and return it.
+
+It shows TERMINAL, or a new shell if you leave that out, and it's *COLUMNS* by *LINES*. X
+and Y are where its top left corner goes on the desktop, in points. Without them, the system
+chooses.
+
+Only the frame loop may call this. Everything else uses NEW-WINDOW."
   (let ((window (make-window "Seance" 900 600)) (done nil))
     (unwind-protect
          (progn
@@ -58,11 +68,18 @@ called from Emacs, and *WINDOW* is still the old one when it returns."
          (open-window :terminal terminal)))))
 
 (defun running-terminals ()
-  "The terminals that have a shell."
+  "Every terminal that has a shell, as a list.
+
+It leaves out those that only hold text, such as the ones whose shell was ended when a
+window closed."
   (remove-if-not #'terminal-shell *terminals*))
 
 (defun shells-to-end ()
-  "The terminals whose shells end when the current window closes."
+  "The terminals whose shells end when the current window closes, as a list.
+
+That's those in its tabs which no other window shows. It's all of them if closing it quits
+Seance, and none if *CLOSE-WINDOW-ENDS-SHELLS* is NIL. CLOSE-WINDOW uses it to see whether
+it should ask."
   (let ((elsewhere (loop for window in (other-windows)
                          append (loop for tab in (window-value window '*tabs*)
                                       append (mapcar #'pane-terminal (tab-panes tab)))))
@@ -74,7 +91,10 @@ called from Emacs, and *WINDOW* is still the old one when it returns."
                           (running-terminals))))))
 
 (defun finish-closing-window ()
-  "Close the current window without asking."
+  "Close the current window without asking, and end the SHELLS-TO-END.
+
+If it's the last one and *QUIT-WITH-LAST-WINDOW* is true, Seance quits. CLOSE-WINDOW calls
+this, after asking if a program is still running."
   (cond ((and *quit-with-last-window* (null (other-windows))) (setf *quit* t))
         (t (mapc #'end-terminal (shells-to-end))
            (discard-window *window*))))

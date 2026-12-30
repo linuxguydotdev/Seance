@@ -187,8 +187,9 @@ DEFINE-THEME calls this to check a theme when it's defined, not only when you us
                       (t (parse-color value)))))
 
 (defun define-theme (name &rest colors)
-  "Add a theme, or replace the one called NAME. If it's the current one, it changes
-at once. *THEME-KEYS* is what COLORS can set, and all of them are optional:
+  "Add a theme, or replace the one called NAME, and return NAME.
+
+*THEME-KEYS* is what COLORS can set, and all of them are optional:
 
   (define-theme :mine
     :background \"#101418\" :foreground \"#d8dee4\" :cursor \"#ffb052\"
@@ -197,7 +198,10 @@ at once. *THEME-KEYS* is what COLORS can set, and all of them are optional:
 
 The first of two values for a color counts, so this changes one color of a theme:
 
-  (apply 'define-theme :my-other :red \"#ff5544\" (theme-colors :mine))"
+  (apply 'define-theme :my-other :red \"#ff5544\" (theme-colors :mine))
+
+If NAME is the current theme, the colors change at once. If not, USE-THEME switches to it.
+It's an error if a color isn't one."
   (parse-theme colors)
   (let ((theme (assoc name *themes*)))
     (if theme

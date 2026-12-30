@@ -376,7 +376,10 @@ it, its keys or its value, where it's defined, and its source.
 You can leave docs out while you're trying something. Which-key then shows the command's name in
 a dimmer color, and help says "Not documented". `find-undocumented`, from Option-X, lists what
 still needs a label or a docstring, in Seance, `init.lisp` and plugins, and Return opens its
-source. In a plugin's tests, `(undocumented '(:command))` returns the same as a list.
+source. In a plugin's tests, `(undocumented)` returns the same as a list.
+
+A slot of a `defclass` has its `:documentation`. For a `defstruct`, which has no place for that,
+use `document-slots`. Both show in help, for the type and for the function that reads the slot.
 
 If a plugin has keymaps of its own, it adds them to `*help-keymaps*`, so that help lists the
 keys of its commands.
